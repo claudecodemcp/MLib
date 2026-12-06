@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.0.5",
+    _version = "1.0.6",
     Flags = {},
     Options = {},
     Windows = {},
@@ -415,7 +415,7 @@ function Library:Notify(text, duration)
     local isTable = type(text) == "table"
     local titleText = "Notification"
     local bodyText = ""
-    
+
     if isTable then
         titleText = tostring(text.Title or text.title or "Notification")
         bodyText = tostring(text.Description or text.description or text.Content or text.content or text.Message or text.message or "")
@@ -1509,7 +1509,7 @@ function Library:AddWindow(cfg)
 
         local iconNames = {"snowflake", "gift", "tree-pine", "snowman", "star", "sparkles"}
         local particles = {}
-        
+
         local lanes = {}
         for i = 1, 40 do
             table.insert(lanes, i / 40)
@@ -1533,7 +1533,7 @@ function Library:AddWindow(cfg)
                 ZIndex = 0,
             }, bgFrame)
             Library:ApplyIcon(lbl, iconName)
-            
+
             table.insert(particles, {
                 label = lbl,
                 y = lbl.Position.Y.Scale,
@@ -2182,9 +2182,14 @@ function Library:AddWindow(cfg)
     return Win
 end
 
+--------------------------------------------------------------------------------
+-- SaveManager
+--------------------------------------------------------------------------------
 local SaveManager = {}
 SaveManager.Folder = "UILib/configs"
-SaveManager.Ignore = { ConfigList = true, ConfigNameInput = true }
+-- FIX: the table was named "Ignore", which collided with the SaveManager:Ignore()
+-- method below and overwrote the table with a function. Renamed to IgnoreList.
+SaveManager.IgnoreList = { ConfigList = true, ConfigNameInput = true }
 SaveManager._selected = nil
 
 local function ensureFolder(path)
@@ -2205,10 +2210,10 @@ function SaveManager:SetFolder(folder)
     ensureFolder(self.Folder)
 end
 
-function SaveManager:Ignore(key) self.Ignore[key] = true end
-function SaveManager:Unignore(key) self.Ignore[key] = nil end
+function SaveManager:Ignore(key) self.IgnoreList[key] = true end
+function SaveManager:Unignore(key) self.IgnoreList[key] = nil end
 function SaveManager:SetIgnoreIndexes(indexes)
-    for _, idx in ipairs(indexes or {}) do self.Ignore[idx] = true end
+    for _, idx in ipairs(indexes or {}) do self.IgnoreList[idx] = true end
 end
 
 local function serializeValue(opt)
@@ -2239,7 +2244,7 @@ function SaveManager:Save(name)
     ensureFolder(self.Folder)
     local data = {}
     for idx, opt in pairs(Library.Options) do
-        if not self.Ignore[idx] and opt.Type then
+        if not self.IgnoreList[idx] and opt.Type then
             local ok, value = pcall(serializeValue, opt)
             if ok and value ~= nil then data[idx] = value end
         end
@@ -2268,7 +2273,7 @@ function SaveManager:Load(name)
     if not ok2 or type(data) ~= "table" then Library:Notify("Invalid config file") return false end
     for idx, value in pairs(data) do
         local opt = Library.Options[idx]
-        if opt and type(opt.SetValue) == "function" and not self.Ignore[idx] then
+        if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
             pcall(function()
                 if opt.Type == "Keybind" and type(value) == "string" then
                     opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
@@ -2312,7 +2317,8 @@ function SaveManager:GetAutoload()
     local path = self.Folder .. "/autoload.txt"
     if isfile(path) then
         local ok, name = pcall(readfile, path)
-        if ok and name and name ~= "" then return name:gsub("%s+", "") end
+        -- FIX: wrap gsub in parentheses so only the string is returned
+        if ok and name and name ~= "" then return (name:gsub("%s+", "")) end
     end
     return nil
 end
@@ -2344,8 +2350,10 @@ function SaveManager:Refresh()
         if current then
             local found = false
             for _, v in ipairs(opt.Values) do if v == current then found = true break end end
-            if found then pcall(function() opt:SetValue(current) end) end
+            if found then pcall(function() opt:SetValue(current, true) end) end
         end
+        -- FIX: keep _selected in sync with the dropdown after the list is rebuilt
+        self._selected = opt.Value
     end
 end
 
@@ -2419,7 +2427,7 @@ function SaveManager:BuildConfigSection(tab, side)
     group:AddButton("Remove AutoLoad", function()
         self:RemoveAutoload()
     end)
-    
+
     self:Refresh()
 end
 
