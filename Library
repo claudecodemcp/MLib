@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.0",
+    _version = "1.1.1",
     Flags = {},
     Options = {},
     Windows = {},
@@ -91,18 +91,7 @@ Library.Themes = {
     }
 }
 
-function Library:SetTheme(name)
-    local theme = self.Themes[name]
-    if theme then
-        table.clear(self.Theme)
-        for k, v in pairs(theme) do
-            self.Theme[k] = v
-        end
-    end
-end
-
-Library:SetTheme("Default")
-local T = Library.Theme
+local T = Library.Theme -- populated below, once GuiParent/New exist, by Library:SetTheme("Default")
 
 local function New(class, props, parent)
     local obj = Instance.new(class)
@@ -181,6 +170,122 @@ local function GuiParent()
     return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
+-- ==============================================================
+-- Live theme switching
+-- ==============================================================
+-- Switching themes used to only update Library.Theme's contents; every
+-- already-built element kept the literal Color3 it was given at creation
+-- time, so only NEW elements picked up the new colors. This remaps every
+-- color/number that matches an old theme value to its new-theme
+-- counterpart, across every already-built window, notification, and
+-- floating button, so switching theme actually re-skins the whole UI.
+
+local function buildThemeRemap(oldTheme, newTheme)
+    local colorPairs, numberPairs = {}, {}
+    for key, oldVal in pairs(oldTheme) do
+        local newVal = newTheme[key]
+        if typeof(oldVal) == "Color3" and typeof(newVal) == "Color3" and oldVal ~= newVal then
+            table.insert(colorPairs, { oldVal, newVal })
+        elseif type(oldVal) == "number" and type(newVal) == "number" and oldVal ~= newVal then
+            table.insert(numberPairs, { oldVal, newVal })
+        end
+    end
+    return colorPairs, numberPairs
+end
+
+local function remapColor(current, colorPairs)
+    for _, pair in ipairs(colorPairs) do
+        if current == pair[1] then return pair[2] end
+    end
+    return nil
+end
+
+local function remapNumber(current, numberPairs)
+    for _, pair in ipairs(numberPairs) do
+        if current == pair[1] then return pair[2] end
+    end
+    return nil
+end
+
+function Library:_RetintExisting(colorPairs, numberPairs)
+    local parent = GuiParent()
+    if not parent then return end
+    for _, gui in ipairs(parent:GetChildren()) do
+        if gui:IsA("ScreenGui") and tostring(gui.Name):match("^UILib") then
+            for _, obj in ipairs(gui:GetDescendants()) do
+                pcall(function()
+                    if obj:IsA("GuiObject") then
+                        local nc = remapColor(obj.BackgroundColor3, colorPairs)
+                        if nc then obj.BackgroundColor3 = nc end
+                        local nt = remapNumber(obj.BackgroundTransparency, numberPairs)
+                        if nt then obj.BackgroundTransparency = nt end
+                    end
+                    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+                        local ntc = remapColor(obj.TextColor3, colorPairs)
+                        if ntc then obj.TextColor3 = ntc end
+                    end
+                    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                        local nic = remapColor(obj.ImageColor3, colorPairs)
+                        if nic then obj.ImageColor3 = nic end
+                    end
+                    if obj:IsA("UIStroke") then
+                        local nsc = remapColor(obj.Color, colorPairs)
+                        if nsc then obj.Color = nsc end
+                    end
+                end)
+            end
+        end
+    end
+
+    -- Re-skin each window's main frame specifically: swap its flat background
+    -- for a gradient (or back again) depending on whether the new theme uses one.
+    for _, win in ipairs(self.Windows) do
+        if win.Main and win.Main.Parent then
+            pcall(function()
+                local theme = self.Theme
+                local existingGradient = win.Main:FindFirstChildOfClass("UIGradient")
+                if theme.BackgroundGradient then
+                    if existingGradient then
+                        existingGradient.Color = theme.BackgroundGradient.Color
+                        existingGradient.Rotation = theme.BackgroundGradient.Rotation or 0
+                    else
+                        New("UIGradient", theme.BackgroundGradient, win.Main)
+                    end
+                    win.Main.BackgroundColor3 = Color3.new(1, 1, 1)
+                else
+                    if existingGradient then existingGradient:Destroy() end
+                    win.Main.BackgroundColor3 = theme.Bg
+                end
+                win.Main.BackgroundTransparency = theme.Transparency
+            end)
+        end
+    end
+end
+
+function Library:SetTheme(name)
+    local newTheme = self.Themes[name]
+    if not newTheme then return end
+
+    local oldTheme = {}
+    for k, v in pairs(self.Theme) do oldTheme[k] = v end
+
+    table.clear(self.Theme)
+    for k, v in pairs(newTheme) do
+        self.Theme[k] = v
+    end
+
+    local colorPairs, numberPairs = buildThemeRemap(oldTheme, newTheme)
+    if #colorPairs > 0 or #numberPairs > 0 or next(oldTheme) == nil then
+        -- next(oldTheme) == nil only on the very first call (startup), where
+        -- there is nothing on screen yet to retint, so this is a cheap no-op.
+        if next(oldTheme) ~= nil then
+            self:_RetintExisting(colorPairs, numberPairs)
+        end
+    end
+end
+
+Library:SetTheme("Default")
+
 local function InRect(gui, pos)
     local a = gui.AbsolutePosition
     local s = gui.AbsoluteSize
@@ -218,6 +323,13 @@ local function emit(obj, options, ...)
         safeCall(fn, ...)
     end
 end
+
+-- Some icon packs rename/alias icons over time (e.g. lucide renamed "home" -> "house").
+-- If a requested icon isn't found, these alternates are tried before giving up.
+local IconAliases = {
+    home = { "house", "home-2" },
+    house = { "home", "home-2" },
+}
 
 local IconLib = nil
 
@@ -309,15 +421,21 @@ local function ResolveImage(name)
     end
 
     if ensureIconLib() then
-        local clean = name:gsub("^lucide[%-:]", "")
-        local ok, res = pcall(function() return IconLib.GetAsset(clean) end)
-        if ok and res and res.Url then
-            Library.IconCache[name] = {
-                url = res.Url,
-                offset = res.ImageRectOffset,
-                size = res.ImageRectSize,
-            }
-            return res.Url, res.ImageRectOffset, res.ImageRectSize
+        local clean = string.lower(name:gsub("^lucide[%-:]", ""))
+        local candidates = { clean }
+        for _, alias in ipairs(IconAliases[clean] or {}) do
+            table.insert(candidates, alias)
+        end
+        for _, candidate in ipairs(candidates) do
+            local ok, res = pcall(function() return IconLib.GetAsset(candidate) end)
+            if ok and res and res.Url then
+                Library.IconCache[name] = {
+                    url = res.Url,
+                    offset = res.ImageRectOffset,
+                    size = res.ImageRectSize,
+                }
+                return res.Url, res.ImageRectOffset, res.ImageRectSize
+            end
         end
     end
 
