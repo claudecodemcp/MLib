@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.2",
+    _version = "1.1.3",
     Flags = {},
     Options = {},
     Windows = {},
@@ -17,6 +17,7 @@ local Library = {
     _notifViewer = nil,
     _activePicker = nil,
     _activePickerOwner = nil,
+    _themePickerList = {},
     IconCache = {},
     _userCache = {},
     _userFetching = {},
@@ -208,9 +209,11 @@ function Library:_RetintExisting(colorPairs, numberPairs)
                 pcall(function()
                     if obj:IsA("GuiObject") then
                         local nc = remapColor(obj.BackgroundColor3, colorPairs)
-                        if nc then obj.BackgroundColor3 = nc end
-                        local nt = remapNumber(obj.BackgroundTransparency, numberPairs)
-                        if nt then obj.BackgroundTransparency = nt end
+                        if nc then
+                            obj.BackgroundColor3 = nc
+                            local nt = remapNumber(obj.BackgroundTransparency, numberPairs)
+                            if nt ~= nil then obj.BackgroundTransparency = nt end
+                        end
                     end
                     if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
                         local ntc = remapColor(obj.TextColor3, colorPairs)
@@ -246,7 +249,9 @@ function Library:_RetintExisting(colorPairs, numberPairs)
                     if existingGradient then existingGradient:Destroy() end
                     win.Main.BackgroundColor3 = theme.Bg
                 end
-                win.Main.BackgroundTransparency = theme.Transparency
+                if win.Visible then
+                    win.Main.BackgroundTransparency = theme.Transparency
+                end
             end)
         end
     end
@@ -265,9 +270,13 @@ function Library:SetTheme(name)
     end
 
     local colorPairs, numberPairs = buildThemeRemap(oldTheme, newTheme)
-    if #colorPairs > 0 or #numberPairs > 0 or next(oldTheme) == nil then
-        if next(oldTheme) ~= nil then
-            self:_RetintExisting(colorPairs, numberPairs)
+    if next(oldTheme) ~= nil then
+        self:_RetintExisting(colorPairs, numberPairs)
+    end
+
+    for _, entry in ipairs(self._themePickerList or {}) do
+        if entry.picker and type(entry.picker.SetValue) == "function" then
+            pcall(function() entry.picker:SetValue(self.Theme[entry.key], true) end)
         end
     end
 end
@@ -954,6 +963,7 @@ local function BuildElements(holder, reg)
             Value   = tostring(text or ""),
             Callback = nil,
             TextLabel = l,
+            Container = l,
         }
         obj._listeners = {}
         function obj:SetText(new)
@@ -999,6 +1009,7 @@ local function BuildElements(holder, reg)
 
         function obj:Press() fire() end
         obj.Button = b
+        obj.Container = b
         return obj
     end
 
@@ -1169,6 +1180,7 @@ local function BuildElements(holder, reg)
             return kbObj
         end
 
+        obj.Container = row
         return obj
     end
 
@@ -1255,6 +1267,7 @@ local function BuildElements(holder, reg)
 
         reg(idx, obj)
         obj:SetValue(obj.Value, true)
+        obj.Container = row
         return obj
     end
 
@@ -1318,6 +1331,7 @@ local function BuildElements(holder, reg)
         end
 
         reg(idx, obj)
+        obj.Container = row
         return obj
     end
 
@@ -1330,6 +1344,7 @@ local function BuildElements(holder, reg)
             Type = "Dropdown",
             Values = values,
             Multi = o.Multi or false,
+            _links = {},
         }
         attachCallbacks(obj)
         if o.Multi and type(o.Default) == "table" then
@@ -1500,6 +1515,34 @@ local function BuildElements(holder, reg)
             return copy
         end
 
+        function obj:_updateLinks()
+            if #obj._links == 0 then return end
+            for _, link in ipairs(obj._links) do
+                local show = false
+                if o.Multi then
+                    for _, v in ipairs(link.values) do
+                        if obj.Value[v] then show = true break end
+                    end
+                else
+                    for _, v in ipairs(link.values) do
+                        if obj.Value == v then show = true break end
+                    end
+                end
+                if link.container and link.container.Parent then
+                    link.container.Visible = show
+                end
+            end
+        end
+
+        function obj:AddLink(element, values)
+            if type(values) ~= "table" then values = { values } end
+            local container = element and (element.Container or element.Button or element.TextLabel)
+            if not container then return self end
+            table.insert(obj._links, { container = container, values = values })
+            obj:_updateLinks()
+            return self
+        end
+
         local function refresh()
             currentLbl.Text = getText()
             updateHeaderAvatar()
@@ -1519,6 +1562,8 @@ local function BuildElements(holder, reg)
                     if icon then Tween(icon, 0.12, { ImageColor3 = on and T.Accent or T.SubText }) end
                 end
             end
+
+            if obj._updateLinks then obj:_updateLinks() end
         end
 
         local function build()
@@ -1681,6 +1726,7 @@ local function BuildElements(holder, reg)
 
         build()
         reg(idx, obj)
+        obj.Container = row
         return obj
     end
 
@@ -1786,6 +1832,7 @@ local function BuildElements(holder, reg)
 
         reg(idx, obj)
         obj:SetValue(obj.Value, true)
+        obj.Container = row
         return obj
     end
 
@@ -1847,6 +1894,7 @@ local function BuildElements(holder, reg)
         end)
 
         reg(idx, obj)
+        obj.Container = row
         return obj
     end
 
@@ -1877,6 +1925,7 @@ function Library:AddWindow(cfg)
     Win.Gui = gui
 
     local main = New("Frame", {
+        Name = "MainFrame",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(720, 520),
@@ -2105,7 +2154,7 @@ function Library:AddWindow(cfg)
     local content = New("Frame", {
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(14, 14),
-        Size = UDim2.new(1, -28, 1, -70),
+        Size = UDim2.new(1, -28, 1, -52),
     }, main)
 
     local pages = New("Frame", {
@@ -2117,7 +2166,7 @@ function Library:AddWindow(cfg)
         Name = "NotifyViewer",
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundColor3 = T.Bg,
-        BackgroundTransparency = T.BgTransparency or 0.05,
+        BackgroundTransparency = T.BgTransparency or 0,
         Visible = false,
         ZIndex = 10,
     }, main)
@@ -2221,7 +2270,7 @@ function Library:AddWindow(cfg)
 
     New("Frame", {
         Name = "FooterDivider",
-        Position = UDim2.new(0, 14, 1, -50),
+        Position = UDim2.new(0, 14, 1, -32),
         Size = UDim2.new(1, -28, 0, 1),
         BackgroundColor3 = T.Stroke,
         BackgroundTransparency = 0.5,
@@ -2229,13 +2278,13 @@ function Library:AddWindow(cfg)
 
     local footer = New("Frame", {
         Name = "Footer",
-        Position = UDim2.new(0, 14, 1, -44),
-        Size = UDim2.new(1, -28, 0, 30),
+        Position = UDim2.new(0, 14, 1, -30),
+        Size = UDim2.new(1, -28, 0, 20),
         BackgroundTransparency = 1,
     }, main)
     Win.Footer = footer
 
-    local footerLbl = Label(footer, cfg.Footer or "UILib", 12, T.SubText, T.Font or Enum.Font.MontserratMedium)
+    local footerLbl = Label(footer, cfg.Footer or "UILib", 11, T.SubText, T.Font or Enum.Font.MontserratMedium)
     footerLbl.Size = UDim2.fromScale(1, 1)
     footerLbl.TextXAlignment = Enum.TextXAlignment.Center
     footerLbl.TextYAlignment = Enum.TextYAlignment.Center
@@ -2586,6 +2635,10 @@ function Library:AddWindow(cfg)
     return Win
 end
 
+local function stripCfg(name)
+    return (tostring(name or ""):gsub("%.cfg$", ""))
+end
+
 local SaveManager = {}
 SaveManager.Folder = "UILib/configs"
 SaveManager.IgnoreList = { ConfigList = true, ConfigNameInput = true }
@@ -2642,7 +2695,7 @@ end
 
 function SaveManager:Save(name)
     if not writefile then Library:Notify("writefile not available") return false end
-    name = tostring(name or "")
+    name = stripCfg(name)
     if name == "" then Library:Notify("Enter a config name") return false end
     ensureFolder(self.Folder)
     local data = {}
@@ -2657,7 +2710,7 @@ function SaveManager:Save(name)
     local path = self.Folder .. "/" .. name .. ".cfg"
     local success, err = pcall(writefile, path, encoded)
     if success then
-        Library:Notify("Saved: " .. name)
+        Library:Notify("Saved: " .. name .. ".cfg")
         self:Refresh()
         return true
     end
@@ -2667,9 +2720,10 @@ end
 
 function SaveManager:Load(name)
     if not readfile or not isfile then Library:Notify("readfile not available") return false end
-    name = tostring(name or "")
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Enter a config name") return false end
     local path = self.Folder .. "/" .. name .. ".cfg"
-    if not isfile(path) then Library:Notify("Not found: " .. name) return false end
+    if not isfile(path) then Library:Notify("Not found: " .. name .. ".cfg") return false end
     local ok, raw = pcall(readfile, path)
     if not ok or not raw then Library:Notify("Read failed") return false end
     local ok2, data = pcall(HttpService.JSONDecode, HttpService, raw)
@@ -2688,16 +2742,17 @@ function SaveManager:Load(name)
             end)
         end
     end
-    Library:Notify("Loaded: " .. name)
+    Library:Notify("Loaded: " .. name .. ".cfg")
     return true
 end
 
 function SaveManager:Delete(name)
     if not delfile or not isfile then return false end
+    name = stripCfg(name)
     local path = self.Folder .. "/" .. name .. ".cfg"
     if isfile(path) then
         pcall(delfile, path)
-        Library:Notify("Deleted: " .. name)
+        Library:Notify("Deleted: " .. name .. ".cfg")
         self:Refresh()
         return true
     end
@@ -2712,7 +2767,7 @@ function SaveManager:ListConfigs()
     if not ok or type(files) ~= "table" then return list end
     for _, filePath in ipairs(files) do
         local name = filePath:match("([^/\\]+)%.cfg$")
-        if name and name ~= "autoload" then table.insert(list, name) end
+        if name and name ~= "autoload" then table.insert(list, name .. ".cfg") end
     end
     return list
 end
@@ -2722,16 +2777,18 @@ function SaveManager:GetAutoload()
     local path = self.Folder .. "/autoload.txt"
     if isfile(path) then
         local ok, name = pcall(readfile, path)
-        if ok and name and name ~= "" then return (name:gsub("%s+", "")) end
+        if ok and name and name ~= "" then return stripCfg(name:gsub("%s+", "")) end
     end
     return nil
 end
 
 function SaveManager:SetAutoload(name)
     if not writefile then Library:Notify("writefile not available") return false end
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Invalid name") return false end
     ensureFolder(self.Folder)
-    local ok = pcall(writefile, self.Folder .. "/autoload.txt", tostring(name))
-    if ok then Library:Notify("Autoload: " .. name) return true end
+    local ok = pcall(writefile, self.Folder .. "/autoload.txt", name)
+    if ok then Library:Notify("Autoload: " .. name .. ".cfg") return true end
     return false
 end
 
@@ -2794,7 +2851,8 @@ function SaveManager:BuildConfigSection(tab, side)
         if self:Save(name) then
             self:Refresh()
             local opt = Library.Options.ConfigList
-            if opt and opt.SetValue then pcall(function() opt:SetValue(name) end) end
+            local displayName = stripCfg(name) .. ".cfg"
+            if opt and opt.SetValue then pcall(function() opt:SetValue(displayName) end) end
             nameInput:SetValue("")
         end
     end)
@@ -2815,8 +2873,9 @@ function SaveManager:BuildConfigSection(tab, side)
     group:AddButton("Delete", function()
         local name = self._selected or resolveName()
         if not name or name == "" then Library:Notify("Select a config") return end
+        local plainName = stripCfg(name)
         self:Delete(name)
-        if self:GetAutoload() == name then self:RemoveAutoload() end
+        if self:GetAutoload() == plainName then self:RemoveAutoload() end
         self:Refresh()
         self._selected = nil
     end)
@@ -2869,6 +2928,7 @@ function Library:BuildThemeSection(tab, side)
             end,
         })
         pickers[info.Key] = picker
+        table.insert(self._themePickerList, { key = info.Key, picker = picker })
         if self.SaveManager then
             self.SaveManager:Ignore(idx)
         end
@@ -2876,12 +2936,6 @@ function Library:BuildThemeSection(tab, side)
 
     group:AddButton("Reset Theme", function()
         self:SetTheme("Default")
-        for _, info in ipairs(themeKeys) do
-            local picker = pickers[info.Key]
-            if picker and picker.SetValue then
-                picker:SetValue(self.Theme[info.Key], true)
-            end
-        end
         Library:Notify("Theme reset to Default")
     end)
 
