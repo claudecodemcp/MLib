@@ -5,7 +5,8 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.4",
+    _version = "1.1.5",
+    AutoUpdate = true,
     Flags = {},
     Options = {},
     Windows = {},
@@ -35,7 +36,7 @@ Library.Themes = {
         Stroke = Color3.fromRGB(50, 50, 50),
         Text = Color3.fromRGB(255, 255, 255),
         SubText = Color3.fromRGB(155, 155, 155),
-        Accent = Color3.fromRGB(255, 255, 255),
+        Accent = Color3.fromRGB(245, 245, 245),
         Hover = Color3.fromRGB(48, 48, 48),
         Transparency = 0.02,
         BgTransparency = 0,
@@ -81,7 +82,7 @@ Library.Themes = {
         Stroke = Color3.fromRGB(255, 255, 255),
         Text = Color3.fromRGB(255, 255, 255),
         SubText = Color3.fromRGB(180, 180, 180),
-        Accent = Color3.fromRGB(255, 255, 255),
+        Accent = Color3.fromRGB(245, 245, 245),
         Hover = Color3.fromRGB(40, 40, 40),
         Transparency = 0.88,
         BgTransparency = 0.88,
@@ -292,6 +293,38 @@ function Library:SetThemeColor(key, value)
     elseif type(oldVal) == "number" and type(value) == "number" then
         self:_RetintExisting({}, {{oldVal, value}})
     end
+end
+
+function Library:Unload()
+    for idx, opt in pairs(self.Options) do
+        if opt.Type == "Toggle" and type(opt.SetValue) == "function" then
+            pcall(function() opt:SetValue(false) end)
+        elseif opt.Type == "Slider" and type(opt.SetValue) == "function" then
+            local min = opt.Min or 0
+            pcall(function() opt:SetValue(min) end)
+        end
+    end
+    for _, conn in ipairs(self.Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self.Connections)
+    local parent = GuiParent()
+    if parent then
+        for _, child in ipairs(parent:GetChildren()) do
+            if child.Name == "UILib" or child.Name == "UILibNotifications" or child.Name == "UILibFloating" or child.Name == "UILibPickerOverlay" or child.Name == "UILibCursor" then
+                pcall(function() child:Destroy() end)
+            end
+        end
+    end
+    local Lighting = game:GetService("Lighting")
+    local blur = Lighting:FindFirstChild("UILibBlur")
+    if blur then pcall(function() blur:Destroy() end) end
+    if self._dropdownListener then pcall(function() self._dropdownListener:Disconnect() end) end
+    if self._pickerCloser then pcall(function() self._pickerCloser:Disconnect() end) end
+    if self._cursorConn then pcall(function() self._cursorConn:Disconnect() end) end
+    table.clear(self.Windows)
+    table.clear(self.Options)
+    table.clear(self.Flags)
 end
 
 local function InRect(gui, pos)
@@ -1092,11 +1125,11 @@ local function BuildElements(holder, reg)
         local box = New("Frame", {
             AnchorPoint = Vector2.new(1, 0.5),
             Position = UDim2.new(1, -8, 0.5, 0),
-            Size = UDim2.fromOffset(20, 20),
+            Size = UDim2.fromOffset(22, 22),
             BackgroundColor3 = T.Element,
             BackgroundTransparency = T.ElementTransparency or 0,
         }, row)
-        Corner(box, 5)
+        Corner(box, 6)
         Stroke(box, T.Stroke, 0.4)
 
         local check = New("ImageLabel", {
@@ -1131,8 +1164,8 @@ local function BuildElements(holder, reg)
 
             local keyChip = New("TextButton", {
                 AnchorPoint = Vector2.new(0, 0.5),
-                Position = UDim2.new(0, 6, 0.5, 0),
-                Size = UDim2.fromOffset(30, 22),
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.fromOffset(24, 24),
                 AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundColor3 = T.Element,
                 BackgroundTransparency = T.ElementTransparency or 0,
@@ -1144,15 +1177,15 @@ local function BuildElements(holder, reg)
                 ClipsDescendants = true,
                 ZIndex = 2,
             }, row)
-            Corner(keyChip, 4)
+            Corner(keyChip, 6)
             Stroke(keyChip, T.Stroke, 0.5)
-            Pad(keyChip, 8, 0, 8, 0)
-            New("UISizeConstraint", { MinSize = Vector2.new(30, 22) }, keyChip)
+            Pad(keyChip, 6, 0, 6, 0)
+            New("UISizeConstraint", { MinSize = Vector2.new(24, 24) }, keyChip)
 
             local function updateLabelPos()
                 local chipWidth = keyChip.AbsoluteSize.X
-                if chipWidth <= 0 then chipWidth = 30 end
-                l.Position = UDim2.fromOffset(6 + chipWidth + 6, 0)
+                if chipWidth <= 0 then chipWidth = 24 end
+                l.Position = UDim2.fromOffset(chipWidth + 6, 0)
                 l.Size = UDim2.new(1, -42 - chipWidth - 6, 1, 0)
             end
             Connect(keyChip:GetPropertyChangedSignal("AbsoluteSize"), updateLabelPos)
@@ -1245,7 +1278,7 @@ local function BuildElements(holder, reg)
     function api:AddSlider(idx, o)
         o = o or {}
         local min, max, rnd = o.Min or 0, o.Max or 100, o.Rounding or 0
-        local obj = { Value = math.clamp(o.Default or min, min, max), Type = "Slider" }
+        local obj = { Value = math.clamp(o.Default or min, min, max), Type = "Slider", Min = min }
         attachCallbacks(obj)
 
         local row = New("Frame", {
@@ -1285,10 +1318,10 @@ local function BuildElements(holder, reg)
         local knob = New("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
-            Size = UDim2.fromOffset(13, 13),
+            Size = UDim2.fromOffset(14, 14),
             BackgroundColor3 = T.Accent,
         }, bar)
-        Corner(knob, 6)
+        Corner(knob, 7)
         Stroke(knob, T.Stroke, 0.25)
 
         function obj:SetValue(v, silent)
@@ -1350,10 +1383,10 @@ local function BuildElements(holder, reg)
         local swatch = New("Frame", {
             AnchorPoint = Vector2.new(1, 0.5),
             Position = UDim2.new(1, -8, 0.5, 0),
-            Size = UDim2.fromOffset(24, 20),
+            Size = UDim2.fromOffset(22, 22),
             BackgroundColor3 = obj.Value,
         }, row)
-        Corner(swatch, 4)
+        Corner(swatch, 6)
         Stroke(swatch, T.Stroke, 0.4)
 
         local h, s, v = obj.Value:ToHSV()
@@ -1818,7 +1851,7 @@ local function BuildElements(holder, reg)
             Font = Enum.Font.MontserratMedium,
             AutoButtonColor = false,
         }, row)
-        Corner(keyBtn, 5)
+        Corner(keyBtn, 6)
         Stroke(keyBtn, T.Stroke, 0.5)
 
         local listening = false
@@ -2736,13 +2769,13 @@ local function serializeValue(opt)
         return tostring(opt.Value)
     elseif t == "Dropdown" then
         local v = opt.Value
-        if type(v) ~= "table" then return v end
+        if type(v) ~= "table" then return tostring(v) end
         if opt.Multi then
             local list = {}
             for k, on in pairs(v) do if on then table.insert(list, k) end end
             return list
         end
-        return v
+        return tostring(v)
     elseif t == "ColorPicker" then
         local c = opt.Value
         if typeof(c) ~= "Color3" then return nil end
@@ -3141,6 +3174,24 @@ if not Library._dropdownListener then
             and input.UserInputType ~= Enum.UserInputType.Touch then return end
         for _, d in ipairs(Library._dropdowns) do
             if d.open and not d.hitTest(input.Position) then d.close() end
+        end
+    end)
+end
+
+if Library.AutoUpdate then
+    task.spawn(function()
+        local url = "https://raw.githubusercontent.com/claudecodemcp/MLib/refs/heads/main/Library"
+        local ok, source = pcall(game.HttpGet, game, url)
+        if ok and source then
+            local newVersion = source:match('_version%s*=%s*["\']([^"\']+)["\']')
+            if newVersion and newVersion ~= Library._version then
+                local func = loadstring(source)
+                if func then
+                    Library:Unload()
+                    task.wait(0.1)
+                    func()
+                end
+            end
         end
     end)
 end
