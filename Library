@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.1",
+    _version = "1.1.2",
     Flags = {},
     Options = {},
     Windows = {},
@@ -15,6 +15,8 @@ local Library = {
     _listening = false,
     _listeningStart = nil,
     _notifViewer = nil,
+    _activePicker = nil,
+    _activePickerOwner = nil,
     IconCache = {},
     _userCache = {},
     _userFetching = {},
@@ -40,8 +42,8 @@ Library.Themes = {
         StrokeTransparency = 0.35,
         FallingEmojis = false,
         SantaHat = false,
-        Font = Enum.Font.Gotham,
-        FontTitle = Enum.Font.GothamBold,
+        Font = Enum.Font.MontserratMedium,
+        FontTitle = Enum.Font.MontserratBold,
     },
     Christmas = {
         Bg = Color3.fromRGB(18, 24, 18),
@@ -59,8 +61,8 @@ Library.Themes = {
         StrokeTransparency = 0.4,
         FallingEmojis = true,
         SantaHat = true,
-        Font = Enum.Font.Gotham,
-        FontTitle = Enum.Font.GothamBold,
+        Font = Enum.Font.MontserratMedium,
+        FontTitle = Enum.Font.MontserratBold,
         BackgroundGradient = {
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 15, 15)),
@@ -86,12 +88,12 @@ Library.Themes = {
         StrokeTransparency = 0.15,
         FallingEmojis = false,
         SantaHat = false,
-        Font = Enum.Font.Gotham,
-        FontTitle = Enum.Font.GothamBold,
+        Font = Enum.Font.MontserratMedium,
+        FontTitle = Enum.Font.MontserratBold,
     }
 }
 
-local T = Library.Theme -- populated below, once GuiParent/New exist, by Library:SetTheme("Default")
+local T = Library.Theme
 
 local function New(class, props, parent)
     local obj = Instance.new(class)
@@ -155,7 +157,7 @@ local function Label(parent, text, size, color, font)
         Text = text or "",
         TextSize = size or 14,
         TextColor3 = color or T.Text,
-        Font = font or T.Font or Enum.Font.Gotham,
+        Font = font or T.Font or Enum.Font.MontserratMedium,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         RichText = true,
@@ -169,16 +171,6 @@ local function GuiParent()
     if ok2 then return game:GetService("CoreGui") end
     return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
-
--- ==============================================================
--- Live theme switching
--- ==============================================================
--- Switching themes used to only update Library.Theme's contents; every
--- already-built element kept the literal Color3 it was given at creation
--- time, so only NEW elements picked up the new colors. This remaps every
--- color/number that matches an old theme value to its new-theme
--- counterpart, across every already-built window, notification, and
--- floating button, so switching theme actually re-skins the whole UI.
 
 local function buildThemeRemap(oldTheme, newTheme)
     local colorPairs, numberPairs = {}, {}
@@ -237,8 +229,6 @@ function Library:_RetintExisting(colorPairs, numberPairs)
         end
     end
 
-    -- Re-skin each window's main frame specifically: swap its flat background
-    -- for a gradient (or back again) depending on whether the new theme uses one.
     for _, win in ipairs(self.Windows) do
         if win.Main and win.Main.Parent then
             pcall(function()
@@ -276,8 +266,6 @@ function Library:SetTheme(name)
 
     local colorPairs, numberPairs = buildThemeRemap(oldTheme, newTheme)
     if #colorPairs > 0 or #numberPairs > 0 or next(oldTheme) == nil then
-        -- next(oldTheme) == nil only on the very first call (startup), where
-        -- there is nothing on screen yet to retint, so this is a cheap no-op.
         if next(oldTheme) ~= nil then
             self:_RetintExisting(colorPairs, numberPairs)
         end
@@ -285,6 +273,17 @@ function Library:SetTheme(name)
 end
 
 Library:SetTheme("Default")
+
+function Library:SetThemeColor(key, value)
+    local oldVal = self.Theme[key]
+    if oldVal == value then return end
+    self.Theme[key] = value
+    if typeof(oldVal) == "Color3" and typeof(value) == "Color3" then
+        self:_RetintExisting({{oldVal, value}}, {})
+    elseif type(oldVal) == "number" and type(value) == "number" then
+        self:_RetintExisting({}, {{oldVal, value}})
+    end
+end
 
 local function InRect(gui, pos)
     local a = gui.AbsolutePosition
@@ -324,8 +323,6 @@ local function emit(obj, options, ...)
     end
 end
 
--- Some icon packs rename/alias icons over time (e.g. lucide renamed "home" -> "house").
--- If a requested icon isn't found, these alternates are tried before giving up.
 local IconAliases = {
     home = { "house", "home-2" },
     house = { "home", "home-2" },
@@ -460,6 +457,215 @@ end
 function Library:IconPreview(name)
     local url = ResolveImage(name)
     return url ~= nil
+end
+
+function Library:CloseActivePicker()
+    if self._activePicker then
+        self._activePicker:Destroy()
+        self._activePicker = nil
+    end
+    self._activePickerOwner = nil
+end
+
+local function openColorPicker(swatch, initialColor, onChange)
+    Library:CloseActivePicker()
+    Library._activePickerOwner = swatch
+
+    local parent = GuiParent()
+    local pickerGui = parent:FindFirstChild("UILibPickerOverlay")
+    if not pickerGui then
+        pickerGui = New("ScreenGui", {
+            Name = "UILibPickerOverlay",
+            ResetOnSpawn = false,
+            DisplayOrder = 250,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local panelW, panelH = 176, 190
+    local padding = 8
+    local svSize = 140
+    local hueW = 10
+
+    local swatchPos = swatch.AbsolutePosition
+    local swatchSize = swatch.AbsoluteSize
+    local x = swatchPos.X + swatchSize.X - panelW
+    local y = swatchPos.Y + swatchSize.Y + 4
+
+    local viewport = workspace.CurrentCamera.ViewportSize
+    if y + panelH > viewport.Y then
+        y = swatchPos.Y - panelH - 4
+    end
+    if x < 4 then x = 4 end
+
+    local panel = New("Frame", {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(panelW, panelH),
+        BackgroundColor3 = T.Panel,
+        ZIndex = 250,
+    }, pickerGui)
+    Corner(panel, 6)
+    Stroke(panel, T.Stroke, 0.3)
+
+    local h, s, v = initialColor:ToHSV()
+
+    local svSquare = New("Frame", {
+        Position = UDim2.fromOffset(padding, padding),
+        Size = UDim2.fromOffset(svSize, svSize),
+        BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+        ClipsDescendants = true,
+        ZIndex = 251,
+    }, panel)
+    Corner(svSquare, 4)
+
+    local whiteOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 252,
+    }, svSquare)
+    New("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, whiteOverlay)
+
+    local blackOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        ZIndex = 253,
+    }, svSquare)
+    New("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0),
+        }),
+    }, blackOverlay)
+
+    local dot = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 254,
+    }, svSquare)
+    Corner(dot, 5)
+    New("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1.5 }, dot)
+
+    local hueBar = New("Frame", {
+        Position = UDim2.fromOffset(padding + svSize + 6, padding),
+        Size = UDim2.fromOffset(hueW, svSize),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 251,
+    }, panel)
+    Corner(hueBar, 4)
+    New("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+            ColorSequenceKeypoint.new(1/6, Color3.fromRGB(255, 255, 0)),
+            ColorSequenceKeypoint.new(2/6, Color3.fromRGB(0, 255, 0)),
+            ColorSequenceKeypoint.new(3/6, Color3.fromRGB(0, 255, 255)),
+            ColorSequenceKeypoint.new(4/6, Color3.fromRGB(0, 0, 255)),
+            ColorSequenceKeypoint.new(5/6, Color3.fromRGB(255, 0, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+        }),
+    }, hueBar)
+
+    local hueDot = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(h, 0, 0.5, 0),
+        Size = UDim2.fromOffset(14, 4),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 254,
+    }, hueBar)
+    Corner(hueDot, 2)
+    New("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1 }, hueDot)
+
+    local preview = New("Frame", {
+        Position = UDim2.fromOffset(padding, padding + svSize + 8),
+        Size = UDim2.fromOffset(56, 24),
+        BackgroundColor3 = initialColor,
+        ZIndex = 251,
+    }, panel)
+    Corner(preview, 4)
+    Stroke(preview, T.Stroke, 0.4)
+
+    local rgbLbl = Label(panel, "", 11, T.SubText)
+    rgbLbl.Position = UDim2.fromOffset(padding + 56 + 8, padding + svSize + 8)
+    rgbLbl.Size = UDim2.new(1, -(padding + 56 + 8 + padding), 0, 24)
+    rgbLbl.TextYAlignment = Enum.TextYAlignment.Center
+    rgbLbl.ZIndex = 251
+
+    local function refresh(doEmit)
+        local color = Color3.fromHSV(h, s, v)
+        svSquare.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        dot.Position = UDim2.fromScale(s, 1 - v)
+        hueDot.Position = UDim2.new(h, 0, 0.5, 0)
+        preview.BackgroundColor3 = color
+        rgbLbl.Text = string.format("R:%d G:%d B:%d",
+            math.floor(color.R * 255 + 0.5),
+            math.floor(color.G * 255 + 0.5),
+            math.floor(color.B * 255 + 0.5))
+        if doEmit ~= false then onChange(color) end
+    end
+
+    local draggingSv, draggingHue = false, false
+
+    Connect(svSquare.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSv = true
+            local relX = (input.Position.X - svSquare.AbsolutePosition.X) / svSquare.AbsoluteSize.X
+            local relY = (input.Position.Y - svSquare.AbsolutePosition.Y) / svSquare.AbsoluteSize.Y
+            s = math.clamp(relX, 0, 1)
+            v = 1 - math.clamp(relY, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(hueBar.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingHue = true
+            local rel = (input.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X
+            h = math.clamp(rel, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(UIS.InputChanged, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if draggingSv then
+            local relX = (input.Position.X - svSquare.AbsolutePosition.X) / svSquare.AbsoluteSize.X
+            local relY = (input.Position.Y - svSquare.AbsolutePosition.Y) / svSquare.AbsoluteSize.Y
+            s = math.clamp(relX, 0, 1)
+            v = 1 - math.clamp(relY, 0, 1)
+            refresh()
+        elseif draggingHue then
+            local rel = (input.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X
+            h = math.clamp(rel, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(UIS.InputEnded, function()
+        draggingSv = false
+        draggingHue = false
+    end)
+
+    Library._activePicker = panel
+    refresh(false)
+end
+
+if not Library._pickerCloser then
+    Library._pickerCloser = UIS.InputBegan:Connect(function(input)
+        if not Library._activePicker then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if InRect(Library._activePicker, input.Position) then return end
+        if Library._activePickerOwner and InRect(Library._activePickerOwner, input.Position) then return end
+        Library:CloseActivePicker()
+    end)
 end
 
 function Library:SetCustomCursor(enabled)
@@ -774,7 +980,7 @@ local function BuildElements(holder, reg)
 
         local b = New("TextButton", {
             Text = text,
-            Font = T.Font or Enum.Font.Gotham,
+            Font = T.Font or Enum.Font.MontserratMedium,
             TextSize = 13,
             TextColor3 = T.Text,
             Size = UDim2.new(1, 0, 0, 34),
@@ -784,7 +990,7 @@ local function BuildElements(holder, reg)
         }, holder)
         Corner(b, 6)
         Stroke(b, T.Stroke, 0.55)
-        Connect(b.MouseEnter, function() Tween(b, 0.12, { BackgroundColor3 = Color3.fromRGB(52, 52, 52) }) end)
+        Connect(b.MouseEnter, function() Tween(b, 0.12, { BackgroundColor3 = T.Hover }) end)
         Connect(b.MouseLeave, function() Tween(b, 0.12, { BackgroundColor3 = T.Element }) end)
 
         local opts = { Callback = callback }
@@ -864,7 +1070,7 @@ local function BuildElements(holder, reg)
                 Text = "—",
                 TextSize = 11,
                 TextColor3 = T.SubText,
-                Font = Enum.Font.GothamMedium,
+                Font = Enum.Font.MontserratMedium,
                 AutoButtonColor = false,
                 ClipsDescendants = true,
                 ZIndex = 2,
@@ -1052,6 +1258,69 @@ local function BuildElements(holder, reg)
         return obj
     end
 
+    function api:AddColorPicker(idx, o)
+        o = o or {}
+        local obj = { Value = o.Default or Color3.fromRGB(255, 255, 255), Type = "ColorPicker" }
+        attachCallbacks(obj)
+
+        local row = New("TextButton", {
+            Text = "",
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = T.Group,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+        }, holder)
+        RowHover(row)
+
+        local lbl = Label(row, o.Text or idx, 13, T.Text)
+        lbl.Position = UDim2.fromOffset(6, 0)
+        lbl.Size = UDim2.new(1, -50, 1, 0)
+
+        local swatch = New("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.fromOffset(24, 20),
+            BackgroundColor3 = obj.Value,
+        }, row)
+        Corner(swatch, 4)
+        Stroke(swatch, T.Stroke, 0.4)
+
+        local h, s, v = obj.Value:ToHSV()
+
+        local function updateSwatch()
+            swatch.BackgroundColor3 = obj.Value
+        end
+
+        Connect(row.MouseButton1Click, function()
+            if Library._activePickerOwner == swatch then
+                Library:CloseActivePicker()
+            else
+                openColorPicker(swatch, obj.Value, function(newColor)
+                    obj.Value = newColor
+                    h, s, v = newColor:ToHSV()
+                    updateSwatch()
+                    Library.Flags[idx] = newColor
+                    emit(obj, o, newColor)
+                end)
+            end
+        end)
+
+        function obj:SetValue(color, silent)
+            if typeof(color) ~= "Color3" then return end
+            obj.Value = color
+            h, s, v = color:ToHSV()
+            updateSwatch()
+            Library.Flags[idx] = color
+            if Library._activePickerOwner == swatch then
+                Library:CloseActivePicker()
+            end
+            if not silent then emit(obj, o, color) end
+        end
+
+        reg(idx, obj)
+        return obj
+    end
+
     function api:AddDropdown(idx, o)
         o = o or {}
         local values = o.Values or {}
@@ -1086,7 +1355,7 @@ local function BuildElements(holder, reg)
         }, row)
         Corner(head, 6)
         Stroke(head, T.Stroke, 0.4)
-        Connect(head.MouseEnter, function() Tween(head, 0.12, { BackgroundColor3 = Color3.fromRGB(50, 50, 50) }) end)
+        Connect(head.MouseEnter, function() Tween(head, 0.12, { BackgroundColor3 = T.Hover }) end)
         Connect(head.MouseLeave, function() Tween(head, 0.12, { BackgroundColor3 = T.Element }) end)
 
         local titleLbl = Label(head, o.Text or idx, 13, T.Text)
@@ -1284,7 +1553,7 @@ local function BuildElements(holder, reg)
                     nameLbl.Position = UDim2.fromOffset(48, 5)
                     nameLbl.Size = UDim2.new(1, -56, 0, 16)
                     nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-                    nameLbl.Font = Enum.Font.GothamMedium
+                    nameLbl.Font = Enum.Font.MontserratMedium
 
                     local userLbl = Label(btn, "", 11, Color3.fromRGB(120, 120, 120))
                     userLbl.Name = "UserLbl"
@@ -1442,7 +1711,7 @@ local function BuildElements(holder, reg)
             Text = "None",
             TextSize = 12,
             TextColor3 = T.SubText,
-            Font = Enum.Font.GothamMedium,
+            Font = Enum.Font.MontserratMedium,
             AutoButtonColor = false,
         }, row)
         Corner(keyBtn, 5)
@@ -1554,7 +1823,7 @@ local function BuildElements(holder, reg)
             PlaceholderColor3 = T.SubText,
             TextColor3 = T.Text,
             TextSize = 13,
-            Font = Enum.Font.Gotham,
+            Font = Enum.Font.MontserratMedium,
             ClearTextOnFocus = false,
             TextXAlignment = Enum.TextXAlignment.Left,
         }, inputWrap)
@@ -1732,7 +2001,7 @@ function Library:AddWindow(cfg)
         end
     end
 
-    local titleTxt = Label(titlePill, Win.Title, 15, T.Text, T.FontTitle or Enum.Font.GothamBold)
+    local titleTxt = Label(titlePill, Win.Title, 15, T.Text, T.FontTitle or Enum.Font.MontserratBold)
     titleTxt.Size = UDim2.fromOffset(0, 18)
     titleTxt.AutomaticSize = Enum.AutomaticSize.X
     titleTxt.TextXAlignment = Enum.TextXAlignment.Left
@@ -1861,7 +2130,7 @@ function Library:AddWindow(cfg)
         ZIndex = 11,
     }, notifyViewer)
 
-    local nvTitle = Label(nvHeader, "Notify Viewer", 15, T.Text, Enum.Font.GothamBold)
+    local nvTitle = Label(nvHeader, "Notify Viewer", 15, T.Text, Enum.Font.MontserratBold)
     nvTitle.Position = UDim2.fromOffset(16, 0)
     nvTitle.Size = UDim2.new(1, -60, 1, 0)
 
@@ -1966,7 +2235,7 @@ function Library:AddWindow(cfg)
     }, main)
     Win.Footer = footer
 
-    local footerLbl = Label(footer, cfg.Footer or "UILib", 12, T.SubText, T.Font or Enum.Font.Gotham)
+    local footerLbl = Label(footer, cfg.Footer or "UILib", 12, T.SubText, T.Font or Enum.Font.MontserratMedium)
     footerLbl.Size = UDim2.fromScale(1, 1)
     footerLbl.TextXAlignment = Enum.TextXAlignment.Center
     footerLbl.TextYAlignment = Enum.TextYAlignment.Center
@@ -2004,6 +2273,7 @@ function Library:AddWindow(cfg)
             Tween(main, 0.28, { BackgroundTransparency = T.Transparency })
             Tween(blurEffect, 0.3, { Size = 12 })
         else
+            Library:CloseActivePicker()
             Tween(mainScale, 0.2, { Scale = dpiScale * 0.96 })
             Tween(main, 0.2, { BackgroundTransparency = 1 })
             Tween(blurEffect, 0.25, { Size = 0 })
@@ -2157,17 +2427,16 @@ function Library:AddWindow(cfg)
                 end
             end
 
-            local titleLabel = Label(header, title, 14, T.Text, T.FontTitle or Enum.Font.GothamBold)
+            local titleLabel = Label(header, title, 14, T.Text, T.FontTitle or Enum.Font.MontserratBold)
             titleLabel.Position = UDim2.fromOffset(iconOffset, 0)
             titleLabel.Size = UDim2.new(1, -iconOffset - 14, 1, 0)
 
-            local divider = New("Frame", {
+            local groupDivider = New("Frame", {
                 Size = UDim2.new(1, 0, 0, 1),
                 BackgroundColor3 = T.Stroke,
                 BackgroundTransparency = 0.5,
                 LayoutOrder = 2,
             }, box)
-            Pad(divider, 12, 0, 12, 0)
 
             local holder = New("Frame", {
                 BackgroundTransparency = 1,
@@ -2211,7 +2480,7 @@ function Library:AddWindow(cfg)
             local btnLayout = List(tabButtons, 0, Enum.FillDirection.Horizontal)
             btnLayout.HorizontalFlex = Enum.UIFlexAlignment.Fill
 
-            local divider = New("Frame", {
+            local boxDivider = New("Frame", {
                 Size = UDim2.new(1, 0, 0, 1),
                 BackgroundColor3 = T.Stroke,
                 BackgroundTransparency = 0.5,
@@ -2303,17 +2572,22 @@ function Library:AddWindow(cfg)
         return Tab
     end
 
+    function Win:AddSettingsTab(opts)
+        opts = opts or {}
+        local tab = Win:AddTab(opts.Name or "Settings", opts.Icon or "settings")
+        Library:BuildThemeSection(tab, "Left")
+        if Library.SaveManager then
+            Library.SaveManager:BuildConfigSection(tab, "Right")
+        end
+        return tab
+    end
+
     table.insert(Library.Windows, Win)
     return Win
 end
 
---------------------------------------------------------------------------------
--- SaveManager
---------------------------------------------------------------------------------
 local SaveManager = {}
 SaveManager.Folder = "UILib/configs"
--- FIX: the table was named "Ignore", which collided with the SaveManager:Ignore()
--- method below and overwrote the table with a function. Renamed to IgnoreList.
 SaveManager.IgnoreList = { ConfigList = true, ConfigNameInput = true }
 SaveManager._selected = nil
 
@@ -2358,6 +2632,10 @@ local function serializeValue(opt)
             return list
         end
         return v
+    elseif t == "ColorPicker" then
+        local c = opt.Value
+        if typeof(c) ~= "Color3" then return nil end
+        return { math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5) }
     end
     return nil
 end
@@ -2376,7 +2654,7 @@ function SaveManager:Save(name)
     end
     local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
     if not ok then Library:Notify("Failed to encode config") return false end
-    local path = self.Folder .. "/" .. name .. ".json"
+    local path = self.Folder .. "/" .. name .. ".cfg"
     local success, err = pcall(writefile, path, encoded)
     if success then
         Library:Notify("Saved: " .. name)
@@ -2390,7 +2668,7 @@ end
 function SaveManager:Load(name)
     if not readfile or not isfile then Library:Notify("readfile not available") return false end
     name = tostring(name or "")
-    local path = self.Folder .. "/" .. name .. ".json"
+    local path = self.Folder .. "/" .. name .. ".cfg"
     if not isfile(path) then Library:Notify("Not found: " .. name) return false end
     local ok, raw = pcall(readfile, path)
     if not ok or not raw then Library:Notify("Read failed") return false end
@@ -2402,6 +2680,8 @@ function SaveManager:Load(name)
             pcall(function()
                 if opt.Type == "Keybind" and type(value) == "string" then
                     opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
+                elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
+                    opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
                 else
                     opt:SetValue(value)
                 end
@@ -2414,7 +2694,7 @@ end
 
 function SaveManager:Delete(name)
     if not delfile or not isfile then return false end
-    local path = self.Folder .. "/" .. name .. ".json"
+    local path = self.Folder .. "/" .. name .. ".cfg"
     if isfile(path) then
         pcall(delfile, path)
         Library:Notify("Deleted: " .. name)
@@ -2431,7 +2711,7 @@ function SaveManager:ListConfigs()
     local ok, files = pcall(listfiles, self.Folder)
     if not ok or type(files) ~= "table" then return list end
     for _, filePath in ipairs(files) do
-        local name = filePath:match("([^/\\]+)%.json$")
+        local name = filePath:match("([^/\\]+)%.cfg$")
         if name and name ~= "autoload" then table.insert(list, name) end
     end
     return list
@@ -2442,7 +2722,6 @@ function SaveManager:GetAutoload()
     local path = self.Folder .. "/autoload.txt"
     if isfile(path) then
         local ok, name = pcall(readfile, path)
-        -- FIX: wrap gsub in parentheses so only the string is returned
         if ok and name and name ~= "" then return (name:gsub("%s+", "")) end
     end
     return nil
@@ -2477,7 +2756,6 @@ function SaveManager:Refresh()
             for _, v in ipairs(opt.Values) do if v == current then found = true break end end
             if found then pcall(function() opt:SetValue(current, true) end) end
         end
-        -- FIX: keep _selected in sync with the dropdown after the list is rebuilt
         self._selected = opt.Value
     end
 end
@@ -2563,6 +2841,53 @@ end
 
 Library.SaveManager = SaveManager
 
+function Library:BuildThemeSection(tab, side)
+    side = side or "Left"
+    local group = tab:AddGroup("Theme", side, "palette")
+
+    local themeKeys = {
+        { Key = "Bg", Text = "Background" },
+        { Key = "Panel", Text = "Panel" },
+        { Key = "Group", Text = "Group" },
+        { Key = "Element", Text = "Element" },
+        { Key = "Stroke", Text = "Stroke" },
+        { Key = "Text", Text = "Text" },
+        { Key = "SubText", Text = "Subtext" },
+        { Key = "Accent", Text = "Accent" },
+        { Key = "Hover", Text = "Hover" },
+    }
+
+    local pickers = {}
+
+    for _, info in ipairs(themeKeys) do
+        local idx = "Theme_" .. info.Key
+        local picker = group:AddColorPicker(idx, {
+            Text = info.Text,
+            Default = self.Theme[info.Key],
+            Callback = function(color)
+                self:SetThemeColor(info.Key, color)
+            end,
+        })
+        pickers[info.Key] = picker
+        if self.SaveManager then
+            self.SaveManager:Ignore(idx)
+        end
+    end
+
+    group:AddButton("Reset Theme", function()
+        self:SetTheme("Default")
+        for _, info in ipairs(themeKeys) do
+            local picker = pickers[info.Key]
+            if picker and picker.SetValue then
+                picker:SetValue(self.Theme[info.Key], true)
+            end
+        end
+        Library:Notify("Theme reset to Default")
+    end)
+
+    return group
+end
+
 function Library:AddFloatingButton(cfg)
     cfg = cfg or {}
     local parent = GuiParent()
@@ -2607,7 +2932,7 @@ function Library:AddFloatingButton(cfg)
     if cfg.Icon then Library:ApplyIcon(icon, cfg.Icon) end
 
     if not cfg.Icon and cfg.Text then
-        local lbl = Label(btn, cfg.Text, 12, T.Text, Enum.Font.GothamMedium)
+        local lbl = Label(btn, cfg.Text, 12, T.Text, Enum.Font.MontserratMedium)
         lbl.Size = UDim2.fromScale(1, 1)
         lbl.TextXAlignment = Enum.TextXAlignment.Center
         lbl.TextYAlignment = Enum.TextYAlignment.Center
