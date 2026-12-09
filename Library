@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.6",
+    _version = "1.1.5",
     AutoUpdate = true,
     Flags = {},
     Options = {},
@@ -1788,29 +1788,7 @@ local function BuildElements(holder, reg)
                     end
                 end
             else
-                local found = false
-                for _, val in ipairs(obj.Values) do
-                    if typeof(val) == "table" and typeof(v) == "table" then
-                        local valId = val.UserId or val.Id or val.userId or val.id
-                        local vId = v.UserId or v.Id or v.userId or v.id
-                        if valId and vId and valId == vId then
-                            obj.Value = val
-                            found = true
-                            break
-                        elseif val.Name and v.Name and val.Name == v.Name then
-                            obj.Value = val
-                            found = true
-                            break
-                        end
-                    elseif val == v then
-                        obj.Value = val
-                        found = true
-                        break
-                    end
-                end
-                if not found then
-                    obj.Value = v
-                end
+                obj.Value = v
             end
             if profiles and not o.Multi and not Library:GetProfile(v) then
                 FetchProfile(v, function()
@@ -2791,23 +2769,13 @@ local function serializeValue(opt)
         return tostring(opt.Value)
     elseif t == "Dropdown" then
         local v = opt.Value
+        if type(v) ~= "table" then return tostring(v) end
         if opt.Multi then
             local list = {}
-            if type(v) == "table" then
-                for k, on in pairs(v) do
-                    if on then
-                        if typeof(k) == "Instance" then table.insert(list, k.Name)
-                        elseif typeof(k) == "EnumItem" then table.insert(list, k.Name)
-                        else table.insert(list, k) end
-                    end
-                end
-            end
+            for k, on in pairs(v) do if on then table.insert(list, k) end end
             return list
         end
-        if typeof(v) == "Instance" then return v.Name end
-        if typeof(v) == "EnumItem" then return v.Name end
-        if typeof(v) == "Color3" then return { v.R, v.G, v.B } end
-        return v
+        return tostring(v)
     elseif t == "ColorPicker" then
         local c = opt.Value
         if typeof(c) ~= "Color3" then return nil end
@@ -2851,7 +2819,6 @@ function SaveManager:Load(name)
     if not ok or not raw then Library:Notify("Read failed") return false end
     local ok2, data = pcall(HttpService.JSONDecode, HttpService, raw)
     if not ok2 or type(data) ~= "table" then Library:Notify("Invalid config file") return false end
-
     for idx, value in pairs(data) do
         local opt = Library.Options[idx]
         if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
@@ -2860,26 +2827,6 @@ function SaveManager:Load(name)
                     opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
                 elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
                     opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
-                elseif opt.Type == "Dropdown" then
-                    if opt.Multi then
-                        if type(value) == "table" then
-                            local processed = {}
-                            for _, v in ipairs(value) do
-                                if type(v) == "table" and #v == 3 then
-                                    table.insert(processed, Color3.new(v[1], v[2], v[3]))
-                                else
-                                    table.insert(processed, v)
-                                end
-                            end
-                            opt:SetValue(processed)
-                        end
-                    else
-                        local processed = value
-                        if type(value) == "table" and #value == 3 then
-                            processed = Color3.new(value[1], value[2], value[3])
-                        end
-                        opt:SetValue(processed)
-                    end
                 else
                     opt:SetValue(value)
                 end
