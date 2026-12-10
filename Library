@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Library = {
-    _version = "1.1.7",
+    _version = "1.1.8",
     AutoUpdate = true,
     Flags = {},
     Options = {},
@@ -25,6 +25,9 @@ local Library = {
     Theme = {},
     Themes = {},
     ConfigFolder = "UILib/configs",
+    TextTransparency = 0,
+    BackgroundTransparency = 0,
+    ElementTransparency = 0,
 }
 
 Library.Themes = {
@@ -159,6 +162,7 @@ local function Label(parent, text, size, color, font)
         Text = text or "",
         TextSize = size or 14,
         TextColor3 = color or T.Text,
+        TextTransparency = Library.TextTransparency or 0,
         Font = font or T.Font or Enum.Font.MontserratMedium,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1084,9 +1088,10 @@ local function BuildElements(holder, reg)
             Font = T.Font or Enum.Font.MontserratMedium,
             TextSize = 13,
             TextColor3 = T.Text,
+            TextTransparency = Library.TextTransparency or 0,
             Size = UDim2.new(1, 0, 0, 34),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             AutoButtonColor = false,
         }, holder)
         Corner(b, 6)
@@ -1127,7 +1132,7 @@ local function BuildElements(holder, reg)
             Position = UDim2.new(1, -8, 0.5, 0),
             Size = UDim2.fromOffset(22, 22),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
         }, row)
         Corner(box, 6)
         Stroke(box, T.Stroke, 0.4)
@@ -1168,10 +1173,11 @@ local function BuildElements(holder, reg)
                 Size = UDim2.fromOffset(24, 24),
                 AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundColor3 = T.Element,
-                BackgroundTransparency = T.ElementTransparency or 0,
+                BackgroundTransparency = Library.ElementTransparency or 0,
                 Text = "—",
                 TextSize = 11,
                 TextColor3 = T.SubText,
+                TextTransparency = Library.TextTransparency or 0,
                 Font = Enum.Font.MontserratMedium,
                 AutoButtonColor = false,
                 ClipsDescendants = true,
@@ -1303,7 +1309,7 @@ local function BuildElements(holder, reg)
             Position = UDim2.fromOffset(6, 34),
             Size = UDim2.new(1, -12, 0, 5),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             AutoButtonColor = false,
         }, row)
         Corner(bar, 3)
@@ -1455,7 +1461,7 @@ local function BuildElements(holder, reg)
             Text = "",
             Size = UDim2.new(1, 0, 0, 36),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             AutoButtonColor = false,
             ClipsDescendants = true,
         }, row)
@@ -1506,7 +1512,7 @@ local function BuildElements(holder, reg)
         local listWrap = New("Frame", {
             Size = UDim2.new(1, 0, 0, 0),
             BackgroundColor3 = T.Group,
-            BackgroundTransparency = T.BgTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             ClipsDescendants = true,
             Visible = false,
             LayoutOrder = 2,
@@ -1726,7 +1732,6 @@ local function BuildElements(holder, reg)
                             AnchorPoint = Vector2.new(0, 0.5),
                             Size = UDim2.fromOffset(16, 16),
                             ImageColor3 = T.SubText,
-                            ImageTransparency = 1,
                         }, btn)
                         if Library:ApplyIcon(iconImg, o.ValueImages[v]) then
                             iconOffset = 32
@@ -1866,10 +1871,11 @@ local function BuildElements(holder, reg)
             Position = UDim2.new(1, -8, 0.5, 0),
             Size = UDim2.fromOffset(96, 24),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             Text = "None",
             TextSize = 12,
             TextColor3 = T.SubText,
+            TextTransparency = Library.TextTransparency or 0,
             Font = Enum.Font.MontserratMedium,
             AutoButtonColor = false,
         }, row)
@@ -1968,7 +1974,7 @@ local function BuildElements(holder, reg)
         local inputWrap = New("Frame", {
             Size = UDim2.new(1, 0, 0, 34),
             BackgroundColor3 = T.Element,
-            BackgroundTransparency = T.ElementTransparency or 0,
+            BackgroundTransparency = Library.ElementTransparency or 0,
             ClipsDescendants = true,
             LayoutOrder = 2,
         }, row)
@@ -1982,6 +1988,7 @@ local function BuildElements(holder, reg)
             PlaceholderText = o.Placeholder or "Type here...",
             PlaceholderColor3 = T.SubText,
             TextColor3 = T.Text,
+            TextTransparency = Library.TextTransparency or 0,
             TextSize = 13,
             Font = Enum.Font.MontserratMedium,
             ClearTextOnFocus = false,
@@ -2021,6 +2028,10 @@ function Library:AddWindow(cfg)
         toggleKey = Enum.KeyCode[toggleKey] or Enum.KeyCode.RightShift
     end
 
+    Library.TextTransparency = cfg.BackgroundImage and 0.3 or 0
+    Library.BackgroundTransparency = cfg.BackgroundImage and 0.5 or (T.BgTransparency or 0)
+    Library.ElementTransparency = cfg.BackgroundImage and 0.5 or (T.ElementTransparency or 0)
+
     local Win = {
         Tabs = {},
         Title = cfg.Title or "UILib",
@@ -2043,12 +2054,36 @@ function Library:AddWindow(cfg)
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(720, 520),
         BackgroundColor3 = T.BackgroundGradient and Color3.new(1,1,1) or T.Bg,
-        BackgroundTransparency = T.Transparency,
+        BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
         ClipsDescendants = false,
     }, gui)
     Corner(main, 10)
     Stroke(main, T.Stroke, 0.45)
     Win.Main = main
+
+    if cfg.BackgroundImage then
+        local bgFrame = New("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            ClipsDescendants = true,
+            ZIndex = 0,
+        }, main)
+        Corner(bgFrame, 10)
+        local bgImage = New("ImageLabel", {
+            Name = "BackgroundImage",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Image = "",
+            ImageTransparency = cfg.BackgroundImageTransparency or 0.3,
+            ZIndex = 0,
+            ScaleType = Enum.ScaleType.Crop,
+        }, bgFrame)
+        Library:ApplyIcon(bgImage, cfg.BackgroundImage)
+        if cfg.BackgroundImage:match("^rbxassetid://") or cfg.BackgroundImage:match("^http") or cfg.BackgroundImage:match("^rbxasset://") then
+            bgImage.ImageRectOffset = Vector2.zero
+            bgImage.ImageRectSize = Vector2.zero
+        end
+    end
 
     if T.BackgroundGradient then
         New("UIGradient", T.BackgroundGradient, main)
@@ -2129,7 +2164,7 @@ function Library:AddWindow(cfg)
         Size = UDim2.fromOffset(0, 44),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundColor3 = T.Group,
-        BackgroundTransparency = T.BgTransparency or 0,
+        BackgroundTransparency = Library.BackgroundTransparency,
         ClipsDescendants = true,
     }, topBar)
     Corner(titlePill, 8)
@@ -2230,7 +2265,7 @@ function Library:AddWindow(cfg)
     local bellBlock = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
         BackgroundColor3 = T.Group,
-        BackgroundTransparency = T.BgTransparency or 0,
+        BackgroundTransparency = Library.BackgroundTransparency,
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
@@ -2248,7 +2283,7 @@ function Library:AddWindow(cfg)
     local closeBtn = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
         BackgroundColor3 = T.Group,
-        BackgroundTransparency = T.BgTransparency or 0,
+        BackgroundTransparency = Library.BackgroundTransparency,
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
@@ -2279,7 +2314,7 @@ function Library:AddWindow(cfg)
         Name = "NotifyViewer",
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundColor3 = T.Bg,
-        BackgroundTransparency = T.BgTransparency or 0,
+        BackgroundTransparency = Library.BackgroundTransparency,
         Visible = false,
         ZIndex = 10,
     }, main)
@@ -2343,7 +2378,7 @@ function Library:AddWindow(cfg)
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = T.Group,
-                BackgroundTransparency = T.BgTransparency or 0,
+                BackgroundTransparency = Library.ElementTransparency,
                 ZIndex = 12,
             }, nvScroll)
             Corner(item, 6)
@@ -2432,7 +2467,7 @@ function Library:AddWindow(cfg)
             mainScale.Scale = dpiScale * 0.96
             main.BackgroundTransparency = 1
             Tween(mainScale, 0.28, { Scale = dpiScale })
-            Tween(main, 0.28, { BackgroundTransparency = T.Transparency })
+            Tween(main, 0.28, { BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency })
             Tween(blurEffect, 0.3, { Size = 12 })
         else
             Library:CloseActivePicker()
@@ -2498,7 +2533,7 @@ function Library:AddWindow(cfg)
             Text = "",
             Size = UDim2.fromOffset(42, 42),
             BackgroundColor3 = T.Bg,
-            BackgroundTransparency = T.BgTransparency or 0,
+            BackgroundTransparency = Library.BackgroundTransparency,
             AutoButtonColor = false,
             LayoutOrder = #Win.Tabs + 1,
         }, tabList)
@@ -2561,7 +2596,7 @@ function Library:AddWindow(cfg)
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = T.Group,
-                BackgroundTransparency = T.BgTransparency or 0,
+                BackgroundTransparency = Library.BackgroundTransparency,
                 LayoutOrder = #Tab.Groups + 1,
             }, Tab.Cols[side])
             Corner(box, 8)
@@ -2627,7 +2662,7 @@ function Library:AddWindow(cfg)
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = T.Group,
-                BackgroundTransparency = T.BgTransparency or 0,
+                BackgroundTransparency = Library.BackgroundTransparency,
                 LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
             }, Tab.Cols[side])
             Corner(box, 8)
@@ -3116,7 +3151,7 @@ function Library:AddFloatingButton(cfg)
         Position = cfg.Position or UDim2.new(1, -16 - size, 1, -16 - size),
         Size = UDim2.fromOffset(size, size),
         BackgroundColor3 = T.Group,
-        BackgroundTransparency = T.BgTransparency or 0,
+        BackgroundTransparency = Library.BackgroundTransparency,
         Text = "",
         AutoButtonColor = false,
     }, floatGui)
