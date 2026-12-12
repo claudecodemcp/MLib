@@ -30,6 +30,8 @@ local Library = {
     TextTransparency = 0,
     BackgroundTransparency = 0.6,
     ElementTransparency = 0.6,
+    _cursorEnabled = nil,
+    _cursorToggle = nil,
 }
 
 Library.Themes = {
@@ -50,8 +52,8 @@ Library.Themes = {
         StrokeTransparency = 0.6,
         FallingEmojis = false,
         SantaHat = false,
-        Font = Enum.Font.BuilderSansMedium,
-        FontTitle = Enum.Font.BuilderSansBold,
+        Font = Enum.Font.FredokaOne,
+        FontTitle = Enum.Font.FredokaOne,
     },
     Christmas = {
         Bg = Color3.fromRGB(18, 24, 18),
@@ -70,8 +72,8 @@ Library.Themes = {
         StrokeTransparency = 0.5,
         FallingEmojis = true,
         SantaHat = true,
-        Font = Enum.Font.BuilderSansMedium,
-        FontTitle = Enum.Font.BuilderSansBold,
+        Font = Enum.Font.FredokaOne,
+        FontTitle = Enum.Font.FredokaOne,
         BackgroundGradient = {
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 15, 15)),
@@ -98,8 +100,8 @@ Library.Themes = {
         StrokeTransparency = 0.15,
         FallingEmojis = false,
         SantaHat = false,
-        Font = Enum.Font.BuilderSansMedium,
-        FontTitle = Enum.Font.BuilderSansBold,
+        Font = Enum.Font.FredokaOne,
+        FontTitle = Enum.Font.FredokaOne,
     }
 }
 
@@ -192,7 +194,7 @@ local function Label(parent, text, size, color, font)
         TextSize = size or 14,
         TextColor3 = (type(color) == "string" and TK[color]) or color or TK.Text,
         TextTransparency = Library.TextTransparency or 0,
-        Font = font or T.Font or Enum.Font.BuilderSansMedium,
+        Font = font or T.Font or Enum.Font.FredokaOne,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         RichText = true,
@@ -285,6 +287,10 @@ function Library:SetCustomCursor(enabled)
     if enabled == self._cursorEnabled then return end
     self._cursorEnabled = enabled
 
+    if self._cursorToggle and type(self._cursorToggle.SetValue) == "function" then
+        pcall(function() self._cursorToggle:SetValue(enabled, true) end)
+    end
+
     if self._cursorConn then
         pcall(function() self._cursorConn:Disconnect() end)
         self._cursorConn = nil
@@ -301,43 +307,48 @@ function Library:SetCustomCursor(enabled)
         return
     end
 
-    local okFill, fill = pcall(function() return Drawing.new("Triangle") end)
-    local okOutline, outline = pcall(function() return Drawing.new("Triangle") end)
-    if not okFill or not okOutline then
+    local okDot, dot = pcall(function() return Drawing.new("Circle") end)
+    local okRing, ring = pcall(function() return Drawing.new("Circle") end)
+    if not okDot or not okRing then
         self._cursorEnabled = false
+        if self._cursorToggle and type(self._cursorToggle.SetValue) == "function" then
+            pcall(function() self._cursorToggle:SetValue(false, true) end)
+        end
         return
     end
 
-    fill.Filled = true
-    fill.Color = Color3.new(1, 1, 1)
-    fill.Thickness = 1
-    fill.Transparency = 1
-    fill.ZIndex = 9999
-    fill.Visible = false
+    dot.Filled = true
+    dot.Color = Color3.new(1, 1, 1)
+    dot.Radius = 4
+    dot.NumSides = 24
+    dot.Thickness = 1
+    dot.Transparency = 1
+    dot.ZIndex = 9999
+    dot.Visible = false
 
-    outline.Filled = false
-    outline.Color = Color3.new(0, 0, 0)
-    outline.Thickness = 1
-    outline.Transparency = 1
-    outline.ZIndex = 9998
-    outline.Visible = false
+    ring.Filled = false
+    ring.Color = Color3.new(0, 0, 0)
+    ring.Radius = 4
+    ring.NumSides = 24
+    ring.Thickness = 1.5
+    ring.Transparency = 0.5
+    ring.ZIndex = 9998
+    ring.Visible = false
 
-    self._cursorDraw = { Fill = fill, Outline = outline }
+    self._cursorDraw = { Dot = dot, Ring = ring }
 
     self._cursorConn = RunService.RenderStepped:Connect(function()
         local any = false
         for _, w in ipairs(self.Windows) do
             if w.Visible then any = true break end
         end
-        fill.Visible = any
-        outline.Visible = any
+        dot.Visible = any
+        ring.Visible = any
         pcall(function() UIS.MouseIconEnabled = not any end)
         if any then
             local mp = UIS:GetMouseLocation()
-            local b = mp + Vector2.new(16, 6)
-            local c = mp + Vector2.new(6, 16)
-            fill.PointA, fill.PointB, fill.PointC = mp, b, c
-            outline.PointA, outline.PointB, outline.PointC = mp, b, c
+            dot.Position = mp
+            ring.Position = mp
         end
     end)
 end
@@ -375,6 +386,7 @@ function Library:Unload()
     table.clear(self._themeHooks)
     table.clear(self._themePickerList)
     self._themePreset = nil
+    self._cursorToggle = nil
     table.clear(self.Options)
     table.clear(self.Flags)
 end
@@ -875,7 +887,7 @@ function Library:Notify(text, duration)
 
     local title = Label(textCol, titleText, 14, "Text")
     title.Size = UDim2.new(1, 0, 0, 16)
-    title.Font = T.FontTitle or Enum.Font.BuilderSansBold
+    title.Font = T.FontTitle or Enum.Font.FredokaOne
 
     local body = Label(textCol, bodyText, 13, "SubText")
     body.Size = UDim2.new(1, 0, 0, 0)
@@ -1083,7 +1095,7 @@ local function BuildElements(holder, reg)
 
         local b = New("TextButton", {
             Text = text,
-            Font = T.Font or Enum.Font.BuilderSansMedium,
+            Font = T.Font or Enum.Font.FredokaOne,
             TextSize = 14,
             TextColor3 = TK.Text,
             TextTransparency = Library.TextTransparency or 0,
@@ -1307,13 +1319,11 @@ local function BuildElements(holder, reg)
         valLabel.Size = UDim2.new(0.35, 0, 0, 18)
         valLabel.TextXAlignment = Enum.TextXAlignment.Right
 
-        local bar = New("TextButton", {
-            Text = "",
+        local bar = New("Frame", {
             Position = UDim2.fromOffset(6, 34),
             Size = UDim2.new(1, -12, 0, 5),
             BackgroundColor3 = TK.Element,
             BackgroundTransparency = TK.ElementTransparency,
-            AutoButtonColor = false,
         }, row)
         Corner(bar, 3)
         Stroke(bar, T.Stroke, 0.55)
@@ -1333,6 +1343,15 @@ local function BuildElements(holder, reg)
         Corner(knob, 7)
         Stroke(knob, T.Stroke, 0.25)
 
+        local hitbox = New("TextButton", {
+            Text = "",
+            Position = UDim2.fromOffset(6, 22),
+            Size = UDim2.new(1, -12, 0, 28),
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+            ZIndex = 5,
+        }, row)
+
         function obj:SetValue(v, silent)
             local mult = 10 ^ rnd
             v = math.clamp(math.floor(v * mult + 0.5) / mult, min, max)
@@ -1347,10 +1366,11 @@ local function BuildElements(holder, reg)
 
         local dragging = false
         local function update(x)
-            local alpha = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+            local alpha = math.clamp((x - hitbox.AbsolutePosition.X) / hitbox.AbsoluteSize.X, 0, 1)
             obj:SetValue(min + (max - min) * alpha)
         end
-        Connect(bar.InputBegan, function(input)
+
+        Connect(hitbox.InputBegan, function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = true
@@ -2216,7 +2236,7 @@ function Library:AddWindow(cfg)
         end
     end
 
-    local titleTxt = Label(titlePill, Win.Title, 16, "Text", T.FontTitle or Enum.Font.BuilderSansBold)
+    local titleTxt = Label(titlePill, Win.Title, 16, "Text", T.FontTitle or Enum.Font.FredokaOne)
     titleTxt.Size = UDim2.fromOffset(0, 18)
     titleTxt.AutomaticSize = Enum.AutomaticSize.X
     titleTxt.TextXAlignment = Enum.TextXAlignment.Left
@@ -2658,7 +2678,7 @@ function Library:AddWindow(cfg)
                 end
             end
 
-            local titleLabel = Label(pill, title, 15, "Text", T.FontTitle or Enum.Font.BuilderSansBold)
+            local titleLabel = Label(pill, title, 15, "Text", T.FontTitle or Enum.Font.FredokaOne)
             titleLabel.Position = UDim2.fromOffset(iconOffset, 0)
             titleLabel.Size = UDim2.new(1, -iconOffset - 62, 1, 0)
 
@@ -3299,6 +3319,13 @@ function Library:BuildThemeSection(tab, side)
         Library:Notify("Theme reset to Default")
     end)
 
+    local cursorGroup = tab:AddGroup("Cursor", side, "mouse-pointer")
+    self._cursorToggle = cursorGroup:AddToggle("CustomCursor", {
+        Text = "Enable dot cursor",
+        Default = self._cursorEnabled or false,
+        Callback = function(v) self:SetCustomCursor(v) end,
+    })
+
     return group
 end
 
@@ -3451,7 +3478,5 @@ if not Library._dropdownListener then
         end
     end)
 end
-
-Library:SetCustomCursor(true)
 
 return Library
