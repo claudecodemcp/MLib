@@ -32,6 +32,9 @@ local Library = {
     ElementTransparency = 0.6,
     _cursorEnabled = nil,
     _cursorToggle = nil,
+    _cursorDraw = nil,
+    _cursorConn = nil,
+    _cursorOriginalMouseIcon = nil,
 }
 
 Library.Themes = {
@@ -303,7 +306,9 @@ function Library:SetCustomCursor(enabled)
     end
 
     if not enabled then
-        pcall(function() UIS.MouseIconEnabled = true end)
+        local restore = self._cursorOriginalMouseIcon
+        if restore == nil then restore = true end
+        pcall(function() UIS.MouseIconEnabled = restore end)
         return
     end
 
@@ -315,6 +320,11 @@ function Library:SetCustomCursor(enabled)
             pcall(function() self._cursorToggle:SetValue(false, true) end)
         end
         return
+    end
+
+    if self._cursorOriginalMouseIcon == nil then
+        local ok, v = pcall(function() return UIS.MouseIconEnabled end)
+        if ok then self._cursorOriginalMouseIcon = v end
     end
 
     dot.Filled = true
@@ -344,7 +354,9 @@ function Library:SetCustomCursor(enabled)
         end
         dot.Visible = any
         ring.Visible = any
-        pcall(function() UIS.MouseIconEnabled = not any end)
+        pcall(function()
+            UIS.MouseIconEnabled = any and false or (self._cursorOriginalMouseIcon or true)
+        end)
         if any then
             local mp = UIS:GetMouseLocation()
             dot.Position = mp
@@ -387,6 +399,7 @@ function Library:Unload()
     table.clear(self._themePickerList)
     self._themePreset = nil
     self._cursorToggle = nil
+    self._cursorOriginalMouseIcon = nil
     table.clear(self.Options)
     table.clear(self.Flags)
 end
@@ -2519,6 +2532,20 @@ function Library:AddWindow(cfg)
                     popGui.Enabled = false
                 end
             end)
+
+            local anyStillVisible = false
+            for _, otherWin in ipairs(Library.Windows) do
+                if otherWin.Visible then anyStillVisible = true break end
+            end
+            if not anyStillVisible and Library._cursorDraw then
+                pcall(function()
+                    if Library._cursorDraw.Dot then Library._cursorDraw.Dot.Visible = false end
+                    if Library._cursorDraw.Ring then Library._cursorDraw.Ring.Visible = false end
+                    local restore = Library._cursorOriginalMouseIcon
+                    if restore == nil then restore = true end
+                    UIS.MouseIconEnabled = restore
+                end)
+            end
         end
     end
 
@@ -2713,6 +2740,23 @@ function Library:AddWindow(cfg)
 
             local popped = false
             local minimized = false
+            local boxWidth = nil
+
+            local function getBoxWidth()
+                if boxWidth and boxWidth > 1 then return boxWidth end
+                local w = box.AbsoluteSize.X
+                if w > 1 then
+                    boxWidth = w
+                end
+                return boxWidth or 300
+            end
+
+            Connect(box:GetPropertyChangedSignal("AbsoluteSize"), function()
+                local w = box.AbsoluteSize.X
+                if w > 1 and not popped then
+                    boxWidth = w
+                end
+            end)
 
             local function setMinimized(v)
                 minimized = v
@@ -2720,15 +2764,21 @@ function Library:AddWindow(cfg)
                 Tween(minBtn, 0.18, { Rotation = v and -90 or 0 })
             end
 
-            local function popOut(absPos)
+            local function popOutAt(screenX, screenY)
                 if popped then return end
                 popped = true
                 Library:CloseActivePicker()
-                local w = box.AbsoluteSize.X
+                local w = getBoxWidth()
                 box.Parent = popGui
                 box.Size = UDim2.fromOffset(w, 0)
-                box.Position = UDim2.fromOffset(absPos.X, absPos.Y)
+                box.Position = UDim2.fromOffset(screenX, screenY)
                 Tween(popBtn, 0.15, { ImageColor3 = T.Accent })
+            end
+
+            local function popOut(absPos)
+                local px = (absPos and absPos.X) or 100
+                local py = (absPos and absPos.Y) or 100
+                popOutAt(px, py)
             end
 
             local function popIn()
@@ -2751,7 +2801,7 @@ function Library:AddWindow(cfg)
                     popIn()
                 else
                     local p = box.AbsolutePosition
-                    popOut(Vector2.new(p.X + 24, p.Y + 24))
+                    popOutAt(p.X + 24, p.Y + 24)
                 end
             end)
 
@@ -2777,11 +2827,14 @@ function Library:AddWindow(cfg)
                 if input.UserInputType ~= Enum.UserInputType.MouseMovement
                     and input.UserInputType ~= Enum.UserInputType.Touch then return end
                 local d = input.Position - pressMouse
+                local tx = pressPos.X + d.X
+                local ty = pressPos.Y + d.Y
                 if not popped then
-                    if d.Magnitude < 8 then return end
-                    popOut(pressPos)
+                    if d.Magnitude < 4 then return end
+                    popOutAt(tx, ty)
+                else
+                    box.Position = UDim2.fromOffset(tx, ty)
                 end
-                box.Position = UDim2.fromOffset(pressPos.X + d.X, pressPos.Y + d.Y)
             end)
             Connect(UIS.InputEnded, function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -2801,11 +2854,42 @@ function Library:AddWindow(cfg)
             function Group:SetPopped(state)
                 if state then
                     local p = box.AbsolutePosition
-                    popOut(Vector2.new(p.X + 24, p.Y + 24))
+                    popOutAt(p.X + 24, p.Y + 24)
                 else
                     popIn()
                 end
             end
+
+            local stateKey = "Group_" .. tostring(Tab.Name or "Tab"):gsub("[^%w]", "") .. "_" .. tostring(title or "Group"):gsub("[^%w]", "") .. "_" .. side
+            local stateHolder = {
+                Type = "GroupState",
+                Value = false,
+                _getState = function()
+                    if popped then
+                        local pos = box.AbsolutePosition
+                        return { popped = true, x = pos.X, y = pos.Y }
+                    end
+                    return { popped = false }
+                end,
+                _setState = function(v)
+                    if type(v) == "table" and v.popped then
+                        local px = tonumber(v.x) or 100
+                        local py = tonumber(v.y) or 100
+                        local vp = workspace.CurrentCamera.ViewportSize
+                        px = math.clamp(px, 0, math.max(0, vp.X - 300))
+                        py = math.clamp(py, 0, math.max(0, vp.Y - 60))
+                        popOutAt(px, py)
+                    else
+                        if popped then popIn() end
+                    end
+                end,
+            }
+            function stateHolder:SetValue(v, silent)
+                self._setState(v)
+                self.Value = (type(v) == "table") and (v.popped or false) or false
+            end
+            Library.Options[stateKey] = stateHolder
+            Group.StateKey = stateKey
 
             local elements = BuildElements(holder, reg)
             for k, v in pairs(elements) do Group[k] = v end
@@ -3017,6 +3101,12 @@ local function serializeValue(opt)
         local c = opt.Value
         if typeof(c) ~= "Color3" then return nil end
         return { math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5) }
+    elseif t == "GroupState" then
+        if opt._getState then
+            local ok, val = pcall(opt._getState)
+            if ok then return val end
+        end
+        return nil
     end
     return nil
 end
