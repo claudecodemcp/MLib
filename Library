@@ -432,6 +432,24 @@ local function attachCallbacks(obj)
     return obj
 end
 
+local function applyTextToTarget(target, text)
+    if typeof(target) == "Instance" then
+        if target:IsA("TextLabel") or target:IsA("TextButton") or target:IsA("TextBox") then
+            target.Text = tostring(text)
+        end
+        return
+    end
+    if type(target) == "table" then
+        if type(target.SetText) == "function" then
+            target:SetText(tostring(text))
+        elseif target.TextLabel and target.TextLabel:IsA("TextLabel") then
+            target.TextLabel.Text = tostring(text)
+        elseif target.Container and target.Container:IsA("TextLabel") then
+            target.Container.Text = tostring(text)
+        end
+    end
+end
+
 local function emit(obj, options, ...)
     if options and type(options.Callback) == "function" then
         safeCall(options.Callback, ...)
@@ -2045,9 +2063,18 @@ local function BuildElements(holder, reg)
             if not silent then emit(obj, o, str) end
         end
 
+        function obj:ConnectLabel(target)
+            applyTextToTarget(target, obj.Value)
+            obj:OnChanged(function(v) applyTextToTarget(target, v) end)
+            return obj
+        end
+
         Connect(box:GetPropertyChangedSignal("Text"), function()
             obj.Value = box.Text
             Library.Flags[idx] = obj.Value
+            for _, fn in ipairs(obj._listeners or {}) do
+                safeCall(fn, obj.Value)
+            end
         end)
 
         Connect(box.FocusLost, function()
@@ -2312,6 +2339,20 @@ function Library:AddWindow(cfg)
     local rightLayout = List(rightIcons, 6, Enum.FillDirection.Horizontal)
     rightLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
     rightLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local tabDivider = New("Frame", {
+        Position = UDim2.fromOffset(0, 12),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = 0.35,
+    }, topBar)
+
+    local function updateTabDivider()
+        tabDivider.Position = UDim2.fromOffset(rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 12, 12)
+    end
+    Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
+    Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
+    task.defer(updateTabDivider)
 
     local bellBlock = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
@@ -2830,7 +2871,7 @@ function Library:AddWindow(cfg)
                 local tx = pressPos.X + d.X
                 local ty = pressPos.Y + d.Y
                 if not popped then
-                    if d.Magnitude < 4 then return end
+                    if d.Magnitude < 50 then return end
                     popOutAt(tx, ty)
                 else
                     box.Position = UDim2.fromOffset(tx, ty)
