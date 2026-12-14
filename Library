@@ -1,8 +1,16 @@
-local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local UIS = game:GetService("UserInputService")
-local HttpService = game:GetService("HttpService")
-local RunService = game:GetService("RunService")
+local function _clone(svc)
+    if cloneref then
+        local ok, cloned = pcall(cloneref, svc)
+        if ok and cloned then return cloned end
+    end
+    return svc
+end
+
+local Players = _clone(game:GetService("Players"))
+local TweenService = _clone(game:GetService("TweenService"))
+local UIS = _clone(game:GetService("UserInputService"))
+local HttpService = _clone(game:GetService("HttpService"))
+local RunService = _clone(game:GetService("RunService"))
 
 local Library = {
     _version = "1.2.0",
@@ -205,11 +213,13 @@ local function Label(parent, text, size, color, font)
 end
 
 local function GuiParent()
-    local ok, ui = pcall(function() return gethui and gethui() end)
-    if ok and ui then return ui end
-    local ok2 = pcall(function() return game:GetService("CoreGui").Name end)
-    if ok2 then return game:GetService("CoreGui") end
-    return Players.LocalPlayer:WaitForChild("PlayerGui")
+    if gethui then
+        local ok, ui = pcall(gethui)
+        if ok and ui then return _clone(ui) end
+    end
+    local ok2, cg = pcall(function() return _clone(game:GetService("CoreGui")) end)
+    if ok2 and cg then return cg end
+    return _clone(Players.LocalPlayer):WaitForChild("PlayerGui")
 end
 
 function Library:OnTheme(fn)
@@ -388,7 +398,7 @@ function Library:Unload()
             end
         end
     end
-    local Lighting = game:GetService("Lighting")
+    local Lighting = _clone(game:GetService("Lighting"))
     local blur = Lighting:FindFirstChild("UILibBlur")
     if blur then pcall(function() blur:Destroy() end) end
     if self._dropdownListener then pcall(function() self._dropdownListener:Disconnect() end) end
@@ -2531,7 +2541,7 @@ function Library:AddWindow(cfg)
     footerLbl.TextTruncate = Enum.TextTruncate.AtEnd
     Win.FooterLabel = footerLbl
 
-    local Lighting = game:GetService("Lighting")
+    local Lighting = _clone(game:GetService("Lighting"))
     local blurEffect = Lighting:FindFirstChild("UILibBlur")
     if not blurEffect then
         blurEffect = Instance.new("BlurEffect")
@@ -3549,65 +3559,4 @@ function Library:AddFloatingButton(cfg)
     Connect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
-
-    local obj = { Button = btn, Value = false, Type = "FloatingButton" }
-
-    Library:OnTheme(function()
-        btn.BackgroundColor3 = state and Color3.fromRGB(52, 52, 52) or T.Group
-        icon.ImageColor3 = (cfg.Toggleable and state) and T.Accent or T.Text
-    end)
-
-    function obj:OnChanged(fn)
-        if type(fn) == "function" then table.insert(listeners, fn) end
-        return obj
-    end
-
-    function obj:SetValue(v, silent)
-        obj.Value = not not v
-        state = obj.Value
-        if cfg.Toggleable then
-            Tween(btn, 0.15, { BackgroundColor3 = state and Color3.fromRGB(52, 52, 52) or T.Group })
-            Tween(icon, 0.15, { ImageColor3 = state and T.Accent or T.Text })
-        end
-        if not silent then fire(obj.Value) end
-    end
-
-    function obj:Destroy() btn:Destroy() end
-
-    Connect(btn.MouseButton1Click, function()
-        if wasDragged then return end
-        if cfg.Toggleable then
-            obj:SetValue(not obj.Value)
-        else
-            fire()
-        end
-    end)
-
-    return obj
-end
-
-function Library:AddFloatingWindowToggle(win, cfg)
-    cfg = cfg or {}
-    cfg.Icon = cfg.Icon or "menu"
-    cfg.Toggleable = true
-    local fb = self:AddFloatingButton(cfg)
-    local startState = win.Visible ~= false
-    fb:SetValue(startState, true)
-    fb:OnChanged(function(v) win:Toggle(v) end)
-    return fb
-end
-
-if not Library._dropdownListener then
-    Library._dropdownListener = UIS.InputBegan:Connect(function(input)
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1
-            and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        for _, d in ipairs(Library._dropdowns) do
-            if d.open and not d.hitTest(input.Position) then d.close() end
-        end
-    end)
-end
-
-return Library
+            dragging =
