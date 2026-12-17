@@ -143,7 +143,7 @@ local function New(class, props, parent)
 end
 
 local function Corner(obj, radius)
-    return New("UICorner", { CornerRadius = UDim.new(0, radius or 7) }, obj)
+    return New("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, obj)
 end
 
 local function Stroke(obj, _, transparency)
@@ -642,7 +642,7 @@ local function openColorPicker(swatch, initialColor, onChange)
         BackgroundColor3 = TK.Panel,
         ZIndex = 250,
     }, pickerGui)
-    Corner(panel, 6)
+    Corner(panel, 12)
     Stroke(panel, T.Stroke, 0.3)
 
     local h, s, v = initialColor:ToHSV()
@@ -880,7 +880,7 @@ function Library:Notify(text, duration)
         BackgroundTransparency = 1,
         ClipsDescendants = true,
     }, notifGui)
-    Corner(card, 8)
+    Corner(card, 14)
     Stroke(card, T.Stroke, 0.35)
 
     local contentFrame = New("Frame", {
@@ -1135,7 +1135,7 @@ local function BuildElements(holder, reg)
             BackgroundTransparency = TK.ElementTransparency,
             AutoButtonColor = false,
         }, holder)
-        Corner(b, 6)
+        Corner(b, 10)
         Stroke(b, T.Stroke, 0.55)
         Connect(b.MouseEnter, function() Tween(b, 0.12, { BackgroundColor3 = T.Hover }) end)
         Connect(b.MouseLeave, function() Tween(b, 0.12, { BackgroundColor3 = T.Element }) end)
@@ -1175,7 +1175,7 @@ local function BuildElements(holder, reg)
             BackgroundColor3 = TK.Element,
             BackgroundTransparency = TK.ElementTransparency,
         }, row)
-        Corner(box, 6)
+        Corner(box, 8)
         Stroke(box, T.Stroke, 0.4)
 
         local check = New("ImageLabel", {
@@ -1228,7 +1228,7 @@ local function BuildElements(holder, reg)
                 ClipsDescendants = true,
                 ZIndex = 2,
             }, row)
-            Corner(keyChip, 6)
+            Corner(keyChip, 8)
             Stroke(keyChip, T.Stroke, 0.5)
             Pad(keyChip, 6, 0, 6, 0)
             New("UISizeConstraint", { MinSize = Vector2.new(24, 24) }, keyChip)
@@ -1442,7 +1442,7 @@ local function BuildElements(holder, reg)
             Size = UDim2.fromOffset(24, 24),
             BackgroundColor3 = obj.Value,
         }, row)
-        Corner(swatch, 6)
+        Corner(swatch, 8)
         Stroke(swatch, T.Stroke, 0.4)
 
         local lbl = Label(row, o.Text or idx, 14, "Text")
@@ -1519,7 +1519,7 @@ local function BuildElements(holder, reg)
             AutoButtonColor = false,
             ClipsDescendants = true,
         }, row)
-        Corner(head, 6)
+        Corner(head, 10)
         Stroke(head, T.Stroke, 0.4)
         Connect(head.MouseEnter, function() Tween(head, 0.12, { BackgroundColor3 = T.Hover }) end)
         Connect(head.MouseLeave, function() Tween(head, 0.12, { BackgroundColor3 = T.Element }) end)
@@ -1571,7 +1571,7 @@ local function BuildElements(holder, reg)
             Visible = false,
             LayoutOrder = 2,
         }, row)
-        Corner(listWrap, 6)
+        Corner(listWrap, 10)
         Stroke(listWrap, T.Stroke, 0.8)
 
         local listScroll = New("ScrollingFrame", {
@@ -1583,7 +1583,7 @@ local function BuildElements(holder, reg)
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             ScrollingDirection = Enum.ScrollingDirection.Y,
         }, listWrap)
-        Corner(listScroll, 6)
+        Corner(listScroll, 8)
         List(listScroll, 3)
         Pad(listScroll, 5, 5, 5, 5)
 
@@ -1933,7 +1933,7 @@ local function BuildElements(holder, reg)
             Font = T.Font,
             AutoButtonColor = false,
         }, row)
-        Corner(keyBtn, 6)
+        Corner(keyBtn, 8)
         Stroke(keyBtn, T.Stroke, 0.5)
 
         local listening = false
@@ -2035,7 +2035,7 @@ local function BuildElements(holder, reg)
             ClipsDescendants = true,
             LayoutOrder = 2,
         }, row)
-        Corner(inputWrap, 6)
+        Corner(inputWrap, 10)
         Stroke(inputWrap, T.Stroke, 0.55)
 
         local box = New("TextBox", {
@@ -2135,7 +2135,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
         ClipsDescendants = false,
     }, gui)
-    Corner(main, 10)
+    Corner(main, 18)
     Stroke(main, T.Stroke, 0.45)
     Win.Main = main
 
@@ -2245,7 +2245,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = TK.BgTransparency,
         ClipsDescendants = true,
     }, topBar)
-    Corner(titlePill, 8)
+    Corner(titlePill, 14)
     Stroke(titlePill, T.Stroke, 0.4)
     Pad(titlePill, 12, 0, 14, 0)
 
@@ -2361,7 +2361,7 @@ function Library:AddWindow(cfg)
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
-    Corner(bellBlock, 8)
+    Corner(bellBlock, 12)
     Stroke(bellBlock, T.Stroke, 0.4)
     local bellImg = New("ImageLabel", {
         BackgroundTransparency = 1,
@@ -2379,7 +2379,7 @@ function Library:AddWindow(cfg)
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
-    Corner(closeBtn, 8)
+    Corner(closeBtn, 12)
     Stroke(closeBtn, T.Stroke, 0.4)
     local closeImg = New("ImageLabel", {
         BackgroundTransparency = 1,
@@ -2397,10 +2397,18 @@ function Library:AddWindow(cfg)
         Size = UDim2.new(1, -28, 1, -52),
     }, main)
 
-    local pages = New("Frame", {
-        BackgroundTransparency = 1,
+    local contentBg = New("Frame", {
+        BackgroundColor3 = TK.Panel,
+        BackgroundTransparency = TK.GroupTransparency,
         Size = UDim2.fromScale(1, 1),
     }, content)
+    Corner(contentBg, 16)
+
+    local pages = New("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(8, 8),
+        Size = UDim2.new(1, -16, 1, -16),
+    }, contentBg)
 
     local notifyViewer = New("Frame", {
         Name = "NotifyViewer",
@@ -2410,7 +2418,7 @@ function Library:AddWindow(cfg)
         Visible = false,
         ZIndex = 10,
     }, main)
-    Corner(notifyViewer, 10)
+    Corner(notifyViewer, 18)
     Stroke(notifyViewer, T.Stroke, 0.45)
 
     local nvHeader = New("Frame", {
@@ -2473,7 +2481,7 @@ function Library:AddWindow(cfg)
                 BackgroundTransparency = TK.ElementTransparency,
                 ZIndex = 12,
             }, nvScroll)
-            Corner(item, 6)
+            Corner(item, 10)
             Stroke(item, T.Stroke, 0.5)
             Pad(item, 10, 8, 10, 8)
             List(item, 4)
@@ -2649,7 +2657,7 @@ function Library:AddWindow(cfg)
             AutoButtonColor = false,
             LayoutOrder = #Win.Tabs + 1,
         }, tabList)
-        Corner(btn, 8)
+        Corner(btn, 12)
         Stroke(btn, T.Stroke, 0.5)
 
         local img = New("ImageLabel", {
@@ -2712,7 +2720,7 @@ function Library:AddWindow(cfg)
                 BackgroundTransparency = TK.GroupTransparency,
                 LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
             }, column)
-            Corner(box, 8)
+            Corner(box, 14)
             Stroke(box, nil, 0.5)
             List(box, 0)
 
@@ -2728,7 +2736,7 @@ function Library:AddWindow(cfg)
                 BackgroundColor3 = TK.Element,
                 BackgroundTransparency = TK.ElementTransparency,
             }, header)
-            Corner(pill, 6)
+            Corner(pill, 10)
 
             local iconOffset = 10
             if icon then
@@ -2950,7 +2958,7 @@ function Library:AddWindow(cfg)
                 BackgroundTransparency = TK.GroupTransparency,
                 LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
             }, Tab.Cols[side])
-            Corner(box, 8)
+            Corner(box, 14)
             Stroke(box, nil, 0.5)
             List(box, 0)
 
