@@ -2348,10 +2348,16 @@ function Library:AddWindow(cfg)
     }, topBar)
 
     local function updateTabDivider()
-        tabDivider.Position = UDim2.fromOffset(rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 12, 12)
+        local leftEdge = titlePill.AbsoluteSize.X + 24
+        local maxEdge = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 24
+        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X, math.max(0, maxEdge - leftEdge))
+        local x = math.clamp(leftEdge + contentWidth + 12, leftEdge, maxEdge)
+        tabDivider.Position = UDim2.fromOffset(x, 12)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
     Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabDivider)
+    Connect(tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"), updateTabDivider)
     task.defer(updateTabDivider)
 
     local bellBlock = New("TextButton", {
@@ -2532,7 +2538,7 @@ function Library:AddWindow(cfg)
     }, main)
     Win.Footer = footer
 
-    local footerLbl = Label(footer, cfg.Footer or "UILib", 12, "SubText", T.Font)
+    local footerLbl = Label(footer, "MLib by Weld (@cy6vx)", 12, "SubText", T.Font)
     footerLbl.Size = UDim2.fromScale(1, 1)
     footerLbl.TextXAlignment = Enum.TextXAlignment.Center
     footerLbl.TextYAlignment = Enum.TextYAlignment.Center
@@ -2561,8 +2567,23 @@ function Library:AddWindow(cfg)
         toggleGen = toggleGen + 1
         local gen = toggleGen
         if state == nil then state = not Win.Visible end
+
+        local wasAnyVisible = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then wasAnyVisible = true break end
+        end
+
         Win.Visible = state
+
+        local anyVisibleNow = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then anyVisibleNow = true break end
+        end
+
         if state then
+            if not wasAnyVisible and anyVisibleNow and Library._cursorWasEnabled then
+                Library:SetCustomCursor(true)
+            end
             main.Visible = true
             popGui.Enabled = true
             mainScale.Scale = dpiScale * 0.96
@@ -2582,18 +2603,11 @@ function Library:AddWindow(cfg)
                 end
             end)
 
-            local anyStillVisible = false
-            for _, otherWin in ipairs(Library.Windows) do
-                if otherWin.Visible then anyStillVisible = true break end
-            end
-            if not anyStillVisible and Library._cursorDraw then
-                pcall(function()
-                    if Library._cursorDraw.Dot then Library._cursorDraw.Dot.Visible = false end
-                    if Library._cursorDraw.Ring then Library._cursorDraw.Ring.Visible = false end
-                    local restore = Library._cursorOriginalMouseIcon
-                    if restore == nil then restore = true end
-                    UIS.MouseIconEnabled = restore
-                end)
+            if wasAnyVisible and not anyVisibleNow then
+                Library._cursorWasEnabled = Library._cursorEnabled
+                if Library._cursorEnabled then
+                    Library:SetCustomCursor(false)
+                end
             end
         end
     end
@@ -2861,7 +2875,7 @@ function Library:AddWindow(cfg)
                 Tween(popBtn, 0.12, { ImageColor3 = popped and T.Accent or T.SubText })
             end)
 
-            local pressing, pressMouse, pressPos = false, nil, nil
+            local pressing, pressMouse, grabOffset = false, nil, nil
             Connect(pill.InputBegan, function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1
                     and input.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -2869,17 +2883,17 @@ function Library:AddWindow(cfg)
                 if InRect(popBtn, mp) or InRect(minBtn, mp) then return end
                 pressing = true
                 pressMouse = input.Position
-                pressPos = box.AbsolutePosition
+                grabOffset = Vector2.new(input.Position.X - box.AbsolutePosition.X, input.Position.Y - box.AbsolutePosition.Y)
             end)
             Connect(UIS.InputChanged, function(input)
                 if not pressing then return end
                 if input.UserInputType ~= Enum.UserInputType.MouseMovement
                     and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                local d = input.Position - pressMouse
-                local tx = pressPos.X + d.X
-                local ty = pressPos.Y + d.Y
+                local tx = input.Position.X - grabOffset.X
+                local ty = input.Position.Y - grabOffset.Y
                 if not popped then
-                    if d.Magnitude < 50 then return end
+                    local d = input.Position - pressMouse
+                    if d.Magnitude < 80 then return end
                     popOutAt(tx, ty)
                 else
                     box.Position = UDim2.fromOffset(tx, ty)
