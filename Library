@@ -2241,12 +2241,18 @@ function Library:AddWindow(cfg)
         Position = UDim2.new(0, 0, 0.5, 0),
         Size = UDim2.fromOffset(0, 44),
         AutomaticSize = Enum.AutomaticSize.X,
-        BackgroundColor3 = TK.Group,
-        BackgroundTransparency = TK.BgTransparency,
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
         ClipsDescendants = true,
     }, topBar)
     Corner(titlePill, 14)
-    Stroke(titlePill, T.Stroke, 0.4)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, titlePill)
     Pad(titlePill, 12, 0, 14, 0)
 
     if T.SantaHat then
@@ -2268,7 +2274,7 @@ function Library:AddWindow(cfg)
         local iconImg = New("ImageLabel", {
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(18, 18),
-            ImageColor3 = TK.Text,
+            ImageColor3 = T.Text,
             LayoutOrder = 1,
         }, titlePill)
         if not Library:ApplyIcon(iconImg, cfg.Icon) then
@@ -2276,7 +2282,7 @@ function Library:AddWindow(cfg)
         end
     end
 
-    local titleTxt = Label(titlePill, Win.Title, 16, "Text", T.FontTitle or Enum.Font.FredokaOne)
+    local titleTxt = Label(titlePill, Win.Title, 16, T.Text, T.FontTitle or Enum.Font.FredokaOne)
     titleTxt.Size = UDim2.fromOffset(0, 18)
     titleTxt.AutomaticSize = Enum.AutomaticSize.X
     titleTxt.TextXAlignment = Enum.TextXAlignment.Left
@@ -2362,37 +2368,49 @@ function Library:AddWindow(cfg)
 
     local bellBlock = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
-        BackgroundColor3 = TK.Group,
-        BackgroundTransparency = TK.BgTransparency,
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
     Corner(bellBlock, 12)
-    Stroke(bellBlock, T.Stroke, 0.4)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, bellBlock)
     local bellImg = New("ImageLabel", {
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
-        ImageColor3 = TK.Text,
+        ImageColor3 = T.Text,
     }, bellBlock)
     Library:ApplyIcon(bellImg, "bell")
 
     local closeBtn = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
-        BackgroundColor3 = TK.Group,
-        BackgroundTransparency = TK.BgTransparency,
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
         Text = "",
         AutoButtonColor = false,
     }, rightIcons)
     Corner(closeBtn, 12)
-    Stroke(closeBtn, T.Stroke, 0.4)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, closeBtn)
     local closeImg = New("ImageLabel", {
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         Size = UDim2.fromOffset(18, 18),
-        ImageColor3 = TK.SubText,
+        ImageColor3 = T.SubText,
     }, closeBtn)
     Library:ApplyIcon(closeImg, "x")
     Connect(closeBtn.MouseButton1Click, function() Win:Toggle(false) end)
@@ -2419,13 +2437,19 @@ function Library:AddWindow(cfg)
     local notifyViewer = New("Frame", {
         Name = "NotifyViewer",
         Size = UDim2.new(1, 0, 1, 0),
-        BackgroundColor3 = TK.Bg,
-        BackgroundTransparency = TK.BgTransparency,
+        BackgroundColor3 = T.Bg,
+        BackgroundTransparency = T.BgTransparency,
         Visible = false,
         ZIndex = 10,
     }, main)
     Corner(notifyViewer, 18)
-    Stroke(notifyViewer, T.Stroke, 0.45)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.45,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, notifyViewer)
 
     local nvHeader = New("Frame", {
         Size = UDim2.new(1, 0, 0, 52),
@@ -2433,7 +2457,7 @@ function Library:AddWindow(cfg)
         ZIndex = 11,
     }, notifyViewer)
 
-    local nvTitle = Label(nvHeader, "Notify Viewer", 16, "Text", T.FontTitle)
+    local nvTitle = Label(nvHeader, "Notify Viewer", 16, T.Text, T.FontTitle)
     nvTitle.Position = UDim2.fromOffset(16, 0)
     nvTitle.Size = UDim2.new(1, -60, 1, 0)
 
@@ -2448,7 +2472,7 @@ function Library:AddWindow(cfg)
     local nvCloseIcon = New("ImageLabel", {
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
-        ImageColor3 = TK.SubText,
+        ImageColor3 = T.SubText,
         ZIndex = 12,
     }, nvClose)
     Library:ApplyIcon(nvCloseIcon, "x")
@@ -2456,7 +2480,7 @@ function Library:AddWindow(cfg)
     local nvDivider = New("Frame", {
         Position = UDim2.fromOffset(0, 52),
         Size = UDim2.new(1, 0, 0, 1),
-        BackgroundColor3 = TK.Stroke,
+        BackgroundColor3 = T.Stroke,
         BackgroundTransparency = 0.5,
         ZIndex = 11,
     }, notifyViewer)
@@ -2483,20 +2507,26 @@ function Library:AddWindow(cfg)
             local item = New("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = TK.Group,
-                BackgroundTransparency = TK.ElementTransparency,
+                BackgroundColor3 = T.Group,
+                BackgroundTransparency = T.ElementTransparency,
                 ZIndex = 12,
             }, nvScroll)
             Corner(item, 10)
-            Stroke(item, T.Stroke, 0.5)
+            New("UIStroke", {
+                Color = T.Stroke,
+                Transparency = 0.5,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                LineJoinMode = Enum.LineJoinMode.Round,
+                Thickness = 1,
+            }, item)
             Pad(item, 10, 8, 10, 8)
             List(item, 4)
 
-            local timeLbl = Label(item, entry.Time or "", 12, "SubText")
+            local timeLbl = Label(item, entry.Time or "", 12, T.SubText)
             timeLbl.Size = UDim2.new(1, 0, 0, 14)
             timeLbl.ZIndex = 13
 
-            local textLbl = Label(item, entry.Text or "", 14, "Text")
+            local textLbl = Label(item, entry.Text or "", 14, T.Text)
             textLbl.Size = UDim2.new(1, 0, 0, 0)
             textLbl.AutomaticSize = Enum.AutomaticSize.Y
             textLbl.TextWrapped = true
@@ -2666,20 +2696,26 @@ function Library:AddWindow(cfg)
         local btn = New("TextButton", {
             Text = "",
             Size = UDim2.fromOffset(42, 42),
-            BackgroundColor3 = TK.Bg,
-            BackgroundTransparency = TK.BgTransparency,
+            BackgroundColor3 = T.Bg,
+            BackgroundTransparency = T.BgTransparency,
             AutoButtonColor = false,
             LayoutOrder = #Win.Tabs + 1,
         }, tabList)
         Corner(btn, 12)
-        Stroke(btn, T.Stroke, 0.5)
+        New("UIStroke", {
+            Color = T.Stroke,
+            Transparency = 0.5,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+            LineJoinMode = Enum.LineJoinMode.Round,
+            Thickness = 1,
+        }, btn)
 
         local img = New("ImageLabel", {
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(18, 18),
-            ImageColor3 = TK.SubText,
+            ImageColor3 = T.SubText,
         }, btn)
         if icon then Library:ApplyIcon(img, icon) end
 
@@ -2827,11 +2863,11 @@ function Library:AddWindow(cfg)
                 Tween(minBtn, 0.18, { Rotation = v and -90 or 0 })
             end
 
-            local function popOutAt(screenX, screenY)
+            local function popOutAt(screenX, screenY, forcedWidth)
                 if popped then return end
                 popped = true
                 Library:CloseActivePicker()
-                local w = getBoxWidth()
+                local w = forcedWidth or getBoxWidth()
                 box.Parent = popGui
                 box.Size = UDim2.fromOffset(w, 0)
                 box.Position = UDim2.fromOffset(screenX, screenY)
@@ -2894,7 +2930,7 @@ function Library:AddWindow(cfg)
                 if not popped then
                     local d = input.Position - pressMouse
                     if d.Magnitude < 80 then return end
-                    popOutAt(tx, ty)
+                    popOutAt(tx, ty, box.AbsoluteSize.X)
                 else
                     box.Position = UDim2.fromOffset(tx, ty)
                 end
@@ -3404,7 +3440,7 @@ Library.SaveManager = SaveManager
 
 function Library:BuildThemeSection(tab, side)
     side = side or "Left"
-    local group = tab:AddGroup("Theme Manager", side, "palette")
+    local group = tab:AddGroup("Theme", side, "palette")
 
     local names = {}
     for name in pairs(self.Themes) do table.insert(names, name) end
