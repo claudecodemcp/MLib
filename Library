@@ -640,6 +640,7 @@ local function openColorPicker(swatch, initialColor, onChange)
         Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(panelW, panelH),
         BackgroundColor3 = TK.Panel,
+        Active = true,
         ZIndex = 250,
     }, pickerGui)
     Corner(panel, 12)
