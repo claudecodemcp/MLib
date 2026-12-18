@@ -347,6 +347,7 @@ function Library:SetCustomCursor(enabled)
 
     self._cursorDraw = { Dot = dot, Ring = ring }
 
+    local wasAny = false
     self._cursorConn = RunService.RenderStepped:Connect(function()
         local any = false
         for _, w in ipairs(self.Windows) do
@@ -354,9 +355,18 @@ function Library:SetCustomCursor(enabled)
         end
         dot.Visible = any
         ring.Visible = any
-        pcall(function()
-            UIS.MouseIconEnabled = any and false or (self._cursorOriginalMouseIcon or true)
-        end)
+        if any then
+            pcall(function() UIS.MouseIconEnabled = false end)
+        elseif wasAny then
+            -- just stopped needing the dot cursor: stop hiding the real
+            -- cursor once, rather than forcing it visible every frame
+            pcall(function()
+                local restore = self._cursorOriginalMouseIcon
+                if restore == nil then restore = true end
+                UIS.MouseIconEnabled = restore
+            end)
+        end
+        wasAny = any
         if any then
             local mp = UIS:GetMouseLocation()
             dot.Position = mp
@@ -2462,6 +2472,15 @@ function Library:AddWindow(cfg)
     nvTitle.Position = UDim2.fromOffset(16, 0)
     nvTitle.Size = UDim2.new(1, -60, 1, 0)
 
+    local nvCloseDivider = New("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -52, 0.5, 0),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = T.Stroke,
+        BackgroundTransparency = 0.35,
+        ZIndex = 11,
+    }, nvHeader)
+
     local nvClose = New("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -16, 0.5, 0),
@@ -3007,6 +3026,7 @@ function Library:AddWindow(cfg)
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = TK.Group,
                 BackgroundTransparency = TK.GroupTransparency,
+                ClipsDescendants = true,
                 LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
             }, Tab.Cols[side])
             Corner(box, 14)
@@ -3128,6 +3148,7 @@ function Library:AddWindow(cfg)
     end
 
     table.insert(Library.Windows, Win)
+    Win:Toggle(true)
     return Win
 end
 
