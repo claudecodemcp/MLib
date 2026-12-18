@@ -2284,7 +2284,7 @@ function Library:AddWindow(cfg)
     if cfg.Icon and cfg.Icon ~= "" then
         local iconImg = New("ImageLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(36, 36),
+            Size = UDim2.fromOffset(25, 25),
             ImageColor3 = T.Text,
             LayoutOrder = 1,
         }, titlePill)
@@ -2364,11 +2364,21 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 0.35,
     }, topBar)
 
-    local function updateTabListSize()
+    -- leftEdge: where tabs may start (12px after the left divider's own
+    -- 12px gap from the title pill). maxTabsEnd: where tabs must stop so
+    -- there's always a clean 12px gap before the right divider, which
+    -- itself always sits 12px before the bell/close icons - mirrors the
+    -- left side's pill -> 12 -> divider -> 12 -> tabs spacing exactly.
+    local function getTabBounds()
         local leftEdge = titlePill.AbsoluteSize.X + 24
-        local maxEdge = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 24
-        local w = math.max(0, maxEdge - leftEdge)
-        tabList.Size = UDim2.fromOffset(w, 44)
+        local rightIconsLeft = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X
+        local maxTabsEnd = rightIconsLeft - 24
+        return leftEdge, math.max(leftEdge, maxTabsEnd)
+    end
+
+    local function updateTabListSize()
+        local leftEdge, maxTabsEnd = getTabBounds()
+        tabList.Size = UDim2.new(0, maxTabsEnd - leftEdge, 1, 0)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
     Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
@@ -2376,10 +2386,9 @@ function Library:AddWindow(cfg)
     task.defer(updateTabListSize)
 
     local function updateTabDivider()
-        local leftEdge = titlePill.AbsoluteSize.X + 24
-        local maxEdge = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 24
-        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X, math.max(0, maxEdge - leftEdge))
-        local x = math.clamp(leftEdge + contentWidth + 12, leftEdge, maxEdge)
+        local leftEdge, maxTabsEnd = getTabBounds()
+        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X, maxTabsEnd - leftEdge)
+        local x = leftEdge + contentWidth + 12
         tabDivider.Position = UDim2.fromOffset(x, 12)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
@@ -2407,7 +2416,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(36, 36),
+        Size = UDim2.fromOffset(25, 25),
         ImageColor3 = T.Text,
     }, bellBlock)
     Library:ApplyIcon(bellImg, "bell")
@@ -2431,7 +2440,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(36, 36),
+        Size = UDim2.fromOffset(25, 25),
         ImageColor3 = T.SubText,
     }, closeBtn)
     Library:ApplyIcon(closeImg, "x")
@@ -2495,7 +2504,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(48, 48),
+        Size = UDim2.fromOffset(34, 34),
         ImageColor3 = T.SubText,
         ZIndex = 12,
     }, nvClose)
@@ -2756,7 +2765,7 @@ function Library:AddWindow(cfg)
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(36, 36),
+            Size = UDim2.fromOffset(25, 25),
             ImageColor3 = T.SubText,
         }, btn)
         if icon then Library:ApplyIcon(img, icon) end
