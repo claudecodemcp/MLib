@@ -2640,15 +2640,20 @@ function Library:AddWindow(cfg)
         blurEffect.Parent = Lighting
     end
 
-    function Win:SetDPIScale(scale)
-        dpiScale = math.clamp(tonumber(scale) or 1, 0.2, 3)
-        if Win.Visible then
-            mainScale.Scale = dpiScale
+    Connect(mainScale:GetPropertyChangedSignal("Scale"), function()
+        task.defer(function()
             updateDivider()
             updateTabListPos()
             updateTabListSize()
             updateTabDivider()
             updateNvDivider()
+        end)
+    end)
+
+    function Win:SetDPIScale(scale)
+        dpiScale = math.clamp(tonumber(scale) or 1, 0.2, 3)
+        if Win.Visible then
+            mainScale.Scale = dpiScale
         end
     end
 
