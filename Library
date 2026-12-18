@@ -2151,6 +2151,10 @@ function Library:AddWindow(cfg)
     Stroke(main, T.Stroke, 0.45)
     Win.Main = main
 
+    local mainScale = New("UIScale", { Scale = 1 }, main)
+    local dpiScale = 1
+    local toggleGen = 0
+
     if cfg.BackgroundImage then
         local bgFrame = New("Frame", {
             Size = UDim2.fromScale(1, 1),
@@ -2309,7 +2313,8 @@ function Library:AddWindow(cfg)
     }, topBar)
 
     local function updateDivider()
-        divider.Position = UDim2.fromOffset(titlePill.AbsoluteSize.X + 12, 12)
+        local s = mainScale.Scale
+        divider.Position = UDim2.fromOffset(titlePill.AbsoluteSize.X / s + 12, 12)
     end
     Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateDivider)
     task.defer(updateDivider)
@@ -2333,7 +2338,8 @@ function Library:AddWindow(cfg)
     tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
     local function updateTabListPos()
-        tabList.Position = UDim2.fromOffset(titlePill.AbsoluteSize.X + 24, 0)
+        local s = mainScale.Scale
+        tabList.Position = UDim2.fromOffset(titlePill.AbsoluteSize.X / s + 24, 0)
     end
     Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabListPos)
     task.defer(updateTabListPos)
@@ -2366,8 +2372,9 @@ function Library:AddWindow(cfg)
     }, topBar)
 
     local function getTabBounds()
-        local leftEdge = titlePill.AbsoluteSize.X + 24
-        local rightIconsLeft = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X
+        local s = mainScale.Scale
+        local leftEdge = titlePill.AbsoluteSize.X / s + 24
+        local rightIconsLeft = (rightIcons.AbsolutePosition.X - main.AbsolutePosition.X) / s
         local maxTabsEnd = rightIconsLeft - 24
         return leftEdge, math.max(leftEdge, maxTabsEnd)
     end
@@ -2382,8 +2389,9 @@ function Library:AddWindow(cfg)
     task.defer(updateTabListSize)
 
     local function updateTabDivider()
+        local s = mainScale.Scale
         local leftEdge, maxTabsEnd = getTabBounds()
-        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X, maxTabsEnd - leftEdge)
+        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X / s, maxTabsEnd - leftEdge)
         local x = leftEdge + contentWidth + 12
         tabDivider.Position = UDim2.fromOffset(x, 12)
     end
@@ -2515,9 +2523,10 @@ function Library:AddWindow(cfg)
     }, nvHeader)
 
     local function updateNvDivider()
+        local s = mainScale.Scale
         local headerRightEdge = nvHeader.AbsolutePosition.X + nvHeader.AbsoluteSize.X
-        local offset = (nvClose.AbsolutePosition.X - 12) - headerRightEdge
-        nvCloseDivider.Position = UDim2.new(1, offset, 0.5, 0)
+        local offsetScreen = (nvClose.AbsolutePosition.X - 12 * s) - headerRightEdge
+        nvCloseDivider.Position = UDim2.new(1, offsetScreen / s, 0.5, 0)
     end
     Connect(nvClose:GetPropertyChangedSignal("AbsolutePosition"), updateNvDivider)
     Connect(nvHeader:GetPropertyChangedSignal("AbsoluteSize"), updateNvDivider)
@@ -2631,13 +2640,16 @@ function Library:AddWindow(cfg)
         blurEffect.Parent = Lighting
     end
 
-    local mainScale = New("UIScale", { Scale = 1 }, main)
-    local dpiScale = 1
-    local toggleGen = 0
-
     function Win:SetDPIScale(scale)
         dpiScale = math.clamp(tonumber(scale) or 1, 0.2, 3)
-        if Win.Visible then mainScale.Scale = dpiScale end
+        if Win.Visible then
+            mainScale.Scale = dpiScale
+            updateDivider()
+            updateTabListPos()
+            updateTabListSize()
+            updateTabDivider()
+            updateNvDivider()
+        end
     end
 
     function Win:Toggle(state)
