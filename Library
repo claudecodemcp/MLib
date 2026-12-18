@@ -2284,7 +2284,7 @@ function Library:AddWindow(cfg)
     if cfg.Icon and cfg.Icon ~= "" then
         local iconImg = New("ImageLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(36, 36),
             ImageColor3 = T.Text,
             LayoutOrder = 1,
         }, titlePill)
@@ -2316,7 +2316,7 @@ function Library:AddWindow(cfg)
     local tabList = New("ScrollingFrame", {
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, -290, 1, 0),
+        Size = UDim2.fromOffset(400, 44),
         CanvasSize = UDim2.new(0, 0, 1, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.X,
         ScrollingDirection = Enum.ScrollingDirection.X,
@@ -2364,6 +2364,17 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 0.35,
     }, topBar)
 
+    local function updateTabListSize()
+        local leftEdge = titlePill.AbsoluteSize.X + 24
+        local maxEdge = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 24
+        local w = math.max(0, maxEdge - leftEdge)
+        tabList.Size = UDim2.fromOffset(w, 44)
+    end
+    Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
+    Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabListSize)
+    task.defer(updateTabListSize)
+
     local function updateTabDivider()
         local leftEdge = titlePill.AbsoluteSize.X + 24
         local maxEdge = rightIcons.AbsolutePosition.X - main.AbsolutePosition.X - 24
@@ -2396,7 +2407,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(36, 36),
         ImageColor3 = T.Text,
     }, bellBlock)
     Library:ApplyIcon(bellImg, "bell")
@@ -2420,7 +2431,7 @@ function Library:AddWindow(cfg)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(36, 36),
         ImageColor3 = T.SubText,
     }, closeBtn)
     Library:ApplyIcon(closeImg, "x")
@@ -2472,15 +2483,6 @@ function Library:AddWindow(cfg)
     nvTitle.Position = UDim2.fromOffset(16, 0)
     nvTitle.Size = UDim2.new(1, -60, 1, 0)
 
-    local nvCloseDivider = New("Frame", {
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -52, 0.5, 0),
-        Size = UDim2.fromOffset(1, 28),
-        BackgroundColor3 = T.Stroke,
-        BackgroundTransparency = 0.35,
-        ZIndex = 11,
-    }, nvHeader)
-
     local nvClose = New("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -16, 0.5, 0),
@@ -2491,10 +2493,30 @@ function Library:AddWindow(cfg)
     }, nvHeader)
     local nvCloseIcon = New("ImageLabel", {
         BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(48, 48),
         ImageColor3 = T.SubText,
         ZIndex = 12,
     }, nvClose)
+
+    local nvCloseDivider = New("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -52, 0.5, 0),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = T.Stroke,
+        BackgroundTransparency = 0.35,
+        ZIndex = 11,
+    }, nvHeader)
+
+    local function updateNvDivider()
+        local headerRightEdge = nvHeader.AbsolutePosition.X + nvHeader.AbsoluteSize.X
+        local offset = (nvClose.AbsolutePosition.X - 12) - headerRightEdge
+        nvCloseDivider.Position = UDim2.new(1, offset, 0.5, 0)
+    end
+    Connect(nvClose:GetPropertyChangedSignal("AbsolutePosition"), updateNvDivider)
+    Connect(nvHeader:GetPropertyChangedSignal("AbsoluteSize"), updateNvDivider)
+    task.defer(updateNvDivider)
     Library:ApplyIcon(nvCloseIcon, "x")
 
     local nvDivider = New("Frame", {
@@ -2734,7 +2756,7 @@ function Library:AddWindow(cfg)
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(18, 18),
+            Size = UDim2.fromOffset(36, 36),
             ImageColor3 = T.SubText,
         }, btn)
         if icon then Library:ApplyIcon(img, icon) end
