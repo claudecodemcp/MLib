@@ -2429,8 +2429,8 @@ function Library:AddWindow(cfg)
 
     local function updateTabDivider()
         local s = mainScale.Scale
-        local _, maxTabsEnd = getTabBounds()
-        local x = math.floor(maxTabsEnd + 0.5) + 12
+        local rightIconsLeft = (rightIcons.AbsolutePosition.X - main.AbsolutePosition.X) / s
+        local x = math.floor(rightIconsLeft - 12 + 0.5)
         tabDivider.Position = UDim2.fromOffset(x, 12)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
@@ -2485,7 +2485,106 @@ function Library:AddWindow(cfg)
         ImageColor3 = T.SubText,
     }, closeBtn)
     Library:ApplyIcon(closeImg, "x")
-    Connect(closeBtn.MouseButton1Click, function() Win:Toggle(false) end)
+
+    local confirmOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 100,
+    }, main)
+    Corner(confirmOverlay, 18)
+
+    local confirmBox = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(280, 140),
+        BackgroundColor3 = TK.Panel,
+        BackgroundTransparency = 1,
+        ZIndex = 101,
+    }, confirmOverlay)
+    Corner(confirmBox, 14)
+    Stroke(confirmBox, T.Stroke, 0.3)
+
+    local confirmTitle = Label(confirmBox, "Are you sure you want to close the ui?", 15, "Text")
+    confirmTitle.Size = UDim2.new(1, -24, 0, 40)
+    confirmTitle.Position = UDim2.fromOffset(12, 16)
+    confirmTitle.TextXAlignment = Enum.TextXAlignment.Center
+    confirmTitle.TextWrapped = true
+    confirmTitle.ZIndex = 102
+
+    local btnRow = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 1),
+        Position = UDim2.new(0.5, 0, 1, -16),
+        Size = UDim2.fromOffset(220, 36),
+        BackgroundTransparency = 1,
+        ZIndex = 102,
+    }, confirmBox)
+    local btnList = List(btnRow, 12, Enum.FillDirection.Horizontal)
+    btnList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    btnList.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local yesBtn = New("TextButton", {
+        Size = UDim2.fromOffset(90, 34),
+        BackgroundColor3 = Color3.fromRGB(60, 180, 90),
+        BackgroundTransparency = 0.15,
+        Text = "Yes",
+        TextSize = 14,
+        TextColor3 = Color3.new(1, 1, 1),
+        Font = T.Font,
+        AutoButtonColor = false,
+        ZIndex = 103,
+    }, btnRow)
+    Corner(yesBtn, 10)
+
+    local noBtn = New("TextButton", {
+        Size = UDim2.fromOffset(90, 34),
+        BackgroundColor3 = Color3.fromRGB(200, 60, 60),
+        BackgroundTransparency = 0.15,
+        Text = "No",
+        TextSize = 14,
+        TextColor3 = Color3.new(1, 1, 1),
+        Font = T.Font,
+        AutoButtonColor = false,
+        ZIndex = 103,
+    }, btnRow)
+    Corner(noBtn, 10)
+
+    local function showConfirm(show)
+        if show then
+            confirmOverlay.Visible = true
+            confirmOverlay.BackgroundTransparency = 1
+            confirmBox.BackgroundTransparency = 1
+            confirmBox.Size = UDim2.fromOffset(260, 120)
+            Tween(confirmOverlay, 0.22, { BackgroundTransparency = 0.45 })
+            Tween(confirmBox, 0.28, { BackgroundTransparency = T.BgTransparency or 0.2, Size = UDim2.fromOffset(280, 140) }, Enum.EasingStyle.Quint)
+        else
+            Tween(confirmOverlay, 0.2, { BackgroundTransparency = 1 })
+            Tween(confirmBox, 0.2, { BackgroundTransparency = 1, Size = UDim2.fromOffset(260, 120) })
+            task.delay(0.22, function()
+                if confirmOverlay.BackgroundTransparency >= 0.99 then
+                    confirmOverlay.Visible = false
+                end
+            end)
+        end
+    end
+
+    Connect(closeBtn.MouseButton1Click, function()
+        showConfirm(true)
+    end)
+    Connect(yesBtn.MouseButton1Click, function()
+        showConfirm(false)
+        task.delay(0.25, function()
+            Library:Unload()
+        end)
+    end)
+    Connect(noBtn.MouseButton1Click, function()
+        showConfirm(false)
+    end)
+    Connect(yesBtn.MouseEnter, function() Tween(yesBtn, 0.12, { BackgroundTransparency = 0 }) end)
+    Connect(yesBtn.MouseLeave, function() Tween(yesBtn, 0.12, { BackgroundTransparency = 0.15 }) end)
+    Connect(noBtn.MouseEnter, function() Tween(noBtn, 0.12, { BackgroundTransparency = 0 }) end)
+    Connect(noBtn.MouseLeave, function() Tween(noBtn, 0.12, { BackgroundTransparency = 0.15 }) end)
 
     local content = New("Frame", {
         BackgroundTransparency = 1,
@@ -2717,17 +2816,17 @@ function Library:AddWindow(cfg)
             end
             main.Visible = true
             popGui.Enabled = true
-            mainScale.Scale = dpiScale * 0.96
+            mainScale.Scale = dpiScale * 0.92
             main.BackgroundTransparency = 1
-            Tween(mainScale, 0.28, { Scale = dpiScale })
-            Tween(main, 0.28, { BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency })
-            Tween(blurEffect, 0.3, { Size = 12 })
+            Tween(mainScale, 0.35, { Scale = dpiScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(main, 0.35, { BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(blurEffect, 0.4, { Size = 12 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         else
             Library:CloseActivePicker()
-            Tween(mainScale, 0.2, { Scale = dpiScale * 0.96 })
-            Tween(main, 0.2, { BackgroundTransparency = 1 })
-            Tween(blurEffect, 0.25, { Size = 0 })
-            task.delay(0.22, function()
+            Tween(mainScale, 0.28, { Scale = dpiScale * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(main, 0.28, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(blurEffect, 0.3, { Size = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            task.delay(0.3, function()
                 if gen == toggleGen and not Win.Visible then
                     main.Visible = false
                     popGui.Enabled = false
