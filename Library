@@ -36,6 +36,7 @@ local Library = {
     _cursorDraw = nil,
     _cursorConn = nil,
     _cursorOriginalMouseIcon = nil,
+    _bgImageUrl = nil,
 }
 
 Library.Themes = {
@@ -62,21 +63,21 @@ Library.Themes = {
         FontTitle = Enum.Font.FredokaOne,
     },
     ["Liquid Glass"] = {
-        Bg = Color3.fromRGB(18, 24, 38),
-        Panel = Color3.fromRGB(22, 30, 48),
-        Group = Color3.fromRGB(28, 38, 58),
-        Element = Color3.fromRGB(38, 50, 75),
-        Stroke = Color3.fromRGB(190, 215, 255),
+        Bg = Color3.fromRGB(14, 20, 34),
+        Panel = Color3.fromRGB(18, 26, 44),
+        Group = Color3.fromRGB(24, 34, 56),
+        Element = Color3.fromRGB(34, 46, 72),
+        Stroke = Color3.fromRGB(215, 232, 255),
         Text = Color3.fromRGB(255, 255, 255),
-        SubText = Color3.fromRGB(165, 188, 220),
-        Accent = Color3.fromRGB(145, 205, 255),
-        Hover = Color3.fromRGB(55, 72, 105),
-        Transparency = 0.82,
-        BgTransparency = 0.82,
-        GroupTransparency = 0.78,
-        ElementTransparency = 0.78,
-        StrokeTransparency = 0.45,
-        DividerTransparency = 0.55,
+        SubText = Color3.fromRGB(180, 200, 228),
+        Accent = Color3.fromRGB(160, 215, 255),
+        Hover = Color3.fromRGB(60, 80, 115),
+        Transparency = 0.9,
+        BgTransparency = 0.9,
+        GroupTransparency = 0.86,
+        ElementTransparency = 0.82,
+        StrokeTransparency = 0.25,
+        DividerTransparency = 0.6,
         FallingEmojis = false,
         SantaHat = false,
         GlassShine = true,
@@ -84,9 +85,9 @@ Library.Themes = {
         FontTitle = Enum.Font.FredokaOne,
         BackgroundGradient = {
             Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(110, 150, 210)),
-                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(35, 50, 80)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(95, 70, 165)),
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 165, 225)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(30, 45, 75)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(100, 75, 175)),
             }),
             Rotation = 135,
         },
@@ -194,12 +195,22 @@ local function Label(parent, text, size, color, font)
     }, parent)
 end
 
+local cloneref = cloneref or (syn and syn.protect_gui and nil) or nil
+
+local function safeClone(inst)
+    if cloneref then
+        local ok, result = pcall(cloneref, inst)
+        if ok and result then return result end
+    end
+    return inst
+end
+
 local function GuiParent()
     local ok, ui = pcall(function() return gethui and gethui() end)
-    if ok and ui then return ui end
-    local ok2 = pcall(function() return game:GetService("CoreGui").Name end)
-    if ok2 then return game:GetService("CoreGui") end
-    return Players.LocalPlayer:WaitForChild("PlayerGui")
+    if ok and ui then return safeClone(ui) end
+    local ok2, coreGui = pcall(function() return game:GetService("CoreGui") end)
+    if ok2 and coreGui then return safeClone(coreGui) end
+    return safeClone(Players.LocalPlayer:WaitForChild("PlayerGui"))
 end
 
 function Library:OnTheme(fn)
@@ -222,17 +233,25 @@ function Library:_ApplyGlassShine(win)
             Corner(shine, 18)
             New("UIGradient", {
                 Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 1),
-                    NumberSequenceKeypoint.new(0.4, 1),
-                    NumberSequenceKeypoint.new(0.5, 0.88),
-                    NumberSequenceKeypoint.new(0.6, 1),
-                    NumberSequenceKeypoint.new(1, 1),
+                    NumberSequenceKeypoint.new(0, 0.82),
+                    NumberSequenceKeypoint.new(0.35, 0.94),
+                    NumberSequenceKeypoint.new(0.5, 0.65),
+                    NumberSequenceKeypoint.new(0.65, 0.94),
+                    NumberSequenceKeypoint.new(1, 0.86),
                 }),
-                Rotation = 135,
+                Rotation = 115,
             }, shine)
         end
     elseif shine then
         shine:Destroy()
+    end
+
+    if win.TopBarShine then
+        if theme.GlassShine then
+            win.TopBarShine.Visible = true
+        else
+            win.TopBarShine.Visible = false
+        end
     end
 end
 
@@ -2134,6 +2153,7 @@ function Library:AddWindow(cfg)
         toggleKey = Enum.KeyCode[toggleKey] or Enum.KeyCode.RightShift
     end
 
+    cfg.BackgroundImage = cfg.BackgroundImage or self._bgImageUrl
     Library._imageBg = cfg.BackgroundImage and true or nil
     Library.TextTransparency = cfg.BackgroundImage and 0.3 or 0
     Library.BackgroundTransparency = cfg.BackgroundImage and 0.5 or (T.BgTransparency or 0)
@@ -2164,46 +2184,58 @@ function Library:AddWindow(cfg)
     }, GuiParent())
     Win.PopGui = popGui
 
-    local main = New("Frame", {
-        Name = "MainFrame",
+    local outer = New("Frame", {
+        Name = "OuterFrame",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(720, 520),
-        BackgroundColor3 = T.BackgroundGradient and Color3.new(1,1,1) or T.Bg,
-        BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
+        Size = UDim2.new(0, 720, 0, 520 + 64),
+        BackgroundTransparency = 1,
         ClipsDescendants = false,
     }, gui)
-    Corner(main, 18)
-    Stroke(main, T.Stroke, 0.45)
-    Win.Main = main
+    Win.Outer = outer
 
-    local mainScale = New("UIScale", { Scale = 1 }, main)
-    local dpiScale = 1
-    local toggleGen = 0
+    local bgHolder = New("Frame", {
+        Name = "BackgroundHolder",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
+        ZIndex = 0,
+    }, outer)
+    Win.BgHolder = bgHolder
 
-    if cfg.BackgroundImage then
-        local bgFrame = New("Frame", {
-            Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1,
-            ClipsDescendants = true,
-            ZIndex = 0,
-        }, main)
-        Corner(bgFrame, 10)
+    if cfg.BackgroundImage and cfg.BackgroundImage ~= "" then
         local bgImage = New("ImageLabel", {
-            Name = "BackgroundImage",
+            Name = "SharedBackgroundImage",
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             Image = "",
-            ImageTransparency = cfg.BackgroundImageTransparency or 0.3,
+            ImageTransparency = cfg.BackgroundImageTransparency or 0.25,
             ZIndex = 0,
             ScaleType = Enum.ScaleType.Crop,
-        }, bgFrame)
+        }, bgHolder)
         Library:ApplyIcon(bgImage, cfg.BackgroundImage)
         if cfg.BackgroundImage:match("^rbxassetid://") or cfg.BackgroundImage:match("^http") or cfg.BackgroundImage:match("^rbxasset://") then
             bgImage.ImageRectOffset = Vector2.zero
             bgImage.ImageRectSize = Vector2.zero
         end
+        Win.BgImage = bgImage
     end
+
+    local main = New("Frame", {
+        Name = "MainFrame",
+        Position = UDim2.fromOffset(0, 64),
+        Size = UDim2.new(1, 0, 0, 520),
+        BackgroundColor3 = T.BackgroundGradient and Color3.new(1,1,1) or T.Bg,
+        BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
+        ClipsDescendants = false,
+    }, outer)
+    Corner(main, 18)
+    Stroke(main, T.Stroke, 0.45)
+    Win.Main = main
+
+    local mainScale = New("UIScale", { Scale = 1 }, outer)
+    local dpiScale = 1
+    local toggleGen = 0
 
     if T.BackgroundGradient then
         New("UIGradient", T.BackgroundGradient, main)
@@ -2276,9 +2308,9 @@ function Library:AddWindow(cfg)
 
     local topBar = New("Frame", {
         Size = UDim2.new(1, 0, 0, 52),
-        Position = UDim2.fromOffset(0, -64),
+        Position = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
-    }, main)
+    }, outer)
 
     local titlePill = New("Frame", {
         AnchorPoint = Vector2.new(0, 0.5),
@@ -2298,6 +2330,24 @@ function Library:AddWindow(cfg)
         Thickness = 1,
     }, titlePill)
     Pad(titlePill, 12, 0, 14, 0)
+
+    local titleGlass = New("Frame", {
+        Name = "TitleGlass",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 0,
+        Visible = T.GlassShine and true or false,
+    }, titlePill)
+    New("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.85),
+            NumberSequenceKeypoint.new(0.5, 0.65),
+            NumberSequenceKeypoint.new(1, 0.9),
+        }),
+        Rotation = 90,
+    }, titleGlass)
+    Win.TopBarShine = titleGlass
 
     if T.SantaHat then
         New("ImageLabel", {
@@ -2707,7 +2757,7 @@ function Library:AddWindow(cfg)
             if not wasAnyVisible and anyVisibleNow and Library._cursorWasEnabled then
                 Library:SetCustomCursor(true)
             end
-            main.Visible = true
+            outer.Visible = true
             popGui.Enabled = true
             mainScale.Scale = dpiScale * 0.96
             main.BackgroundTransparency = 1
@@ -2721,7 +2771,7 @@ function Library:AddWindow(cfg)
             Tween(blurEffect, 0.25, { Size = 0 })
             task.delay(0.22, function()
                 if gen == toggleGen and not Win.Visible then
-                    main.Visible = false
+                    outer.Visible = false
                     popGui.Enabled = false
                 end
             end)
@@ -2754,13 +2804,13 @@ function Library:AddWindow(cfg)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
-            startPos = main.Position
+            startPos = outer.Position
         end
     end)
     Connect(UIS.InputChanged, function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            outer.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
     Connect(UIS.InputEnded, function(input)
@@ -3533,6 +3583,37 @@ end
 
 Library.SaveManager = SaveManager
 
+function Library:SetBackgroundImage(url, transparency)
+    self._bgImageUrl = url
+    for _, win in ipairs(self.Windows) do
+        if win.BgHolder then
+            local existing = win.BgHolder:FindFirstChild("SharedBackgroundImage")
+            if existing then existing:Destroy() end
+            if url and url ~= "" then
+                local bgImage = New("ImageLabel", {
+                    Name = "SharedBackgroundImage",
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundTransparency = 1,
+                    Image = "",
+                    ImageTransparency = transparency or 0.25,
+                    ZIndex = 0,
+                    ScaleType = Enum.ScaleType.Crop,
+                }, win.BgHolder)
+                self:ApplyIcon(bgImage, url)
+                if url:match("^rbxassetid://") or url:match("^http") or url:match("^rbxasset://") then
+                    bgImage.ImageRectOffset = Vector2.zero
+                    bgImage.ImageRectSize = Vector2.zero
+                end
+                win.BgImage = bgImage
+            else
+                win.BgImage = nil
+            end
+        end
+    end
+    self._imageBg = url and url ~= "" and true or nil
+    self:_ApplyTheme()
+end
+
 function Library:BuildThemeSection(tab, side)
     side = side or "Left"
     local group = tab:AddGroup("Theme", side, "palette")
@@ -3577,6 +3658,22 @@ function Library:BuildThemeSection(tab, side)
         })
         if self.SaveManager then self.SaveManager:Ignore("Theme_" .. entry.Key) end
     end
+
+    group:AddInput("BackgroundImageUrl", {
+        Text = "Background image (url or id)",
+        Placeholder = "https://... or rbxassetid://...",
+        Default = "",
+        Callback = function(v)
+            if v and v ~= "" then
+                self:SetBackgroundImage(v)
+            end
+        end,
+    })
+    if self.SaveManager then self.SaveManager:Ignore("BackgroundImageUrl") end
+
+    group:AddButton("Clear Background Image", function()
+        self:SetBackgroundImage(nil)
+    end)
 
     return group
 end
