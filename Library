@@ -36,6 +36,7 @@ local Library = {
     _cursorDraw = nil,
     _cursorConn = nil,
     _cursorOriginalMouseIcon = nil,
+    _unloaded = false,
 }
 
 Library.Themes = {
@@ -411,28 +412,46 @@ function Library:SetCustomCursor(enabled)
 end
 
 function Library:Unload()
+    if self._unloaded then return end
+    self._unloaded = true
+
     for idx, opt in pairs(self.Options) do
         pcall(function()
             if opt.Type == "Toggle" and type(opt.SetValue) == "function" then
-                opt:SetValue(false)
+                opt:SetValue(false, true)
             elseif opt.Type == "Slider" and type(opt.SetValue) == "function" then
-                opt:SetValue(opt.Min or 0)
+                opt:SetValue(opt.Min or 0, true)
             elseif opt.Type == "Keybind" and type(opt.SetValue) == "function" then
-                opt:SetValue(Enum.KeyCode.Unknown)
+                opt:SetValue(Enum.KeyCode.Unknown, true)
             elseif opt.Type == "Input" and type(opt.SetValue) == "function" then
-                opt:SetValue("")
+                opt:SetValue("", true)
             elseif opt.Type == "ColorPicker" and type(opt.SetValue) == "function" then
-                opt:SetValue(Color3.fromRGB(255, 255, 255))
+                opt:SetValue(Color3.fromRGB(255, 255, 255), true)
             end
         end)
     end
 
-    self:SetCustomCursor(false)
+    pcall(function() self:SetCustomCursor(false) end)
 
     for _, conn in ipairs(self.Connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self.Connections)
+
+    if self._pickerCloser then
+        pcall(function() self._pickerCloser:Disconnect() end)
+        self._pickerCloser = nil
+    end
+    if self._dropdownListener then
+        pcall(function() self._dropdownListener:Disconnect() end)
+        self._dropdownListener = nil
+    end
+    if self._cursorConn then
+        pcall(function() self._cursorConn:Disconnect() end)
+        self._cursorConn = nil
+    end
+
+    pcall(function() self:CloseActivePicker() end)
 
     local parent = GuiParent()
     if parent then
@@ -453,27 +472,26 @@ function Library:Unload()
     local blur = Lighting:FindFirstChild("UILibBlur")
     if blur then pcall(function() blur:Destroy() end) end
 
-    if self._dropdownListener then pcall(function() self._dropdownListener:Disconnect() end) end
-    if self._pickerCloser then pcall(function() self._pickerCloser:Disconnect() end) end
-    if self._cursorConn then pcall(function() self._cursorConn:Disconnect() end) end
-
     table.clear(self.Windows)
     table.clear(self._themed)
     table.clear(self._themeHooks)
     table.clear(self._themePickerList)
     table.clear(self._activeToasts)
+    table.clear(self._dropdowns)
     table.clear(self.Notifications)
     table.clear(self.Options)
     table.clear(self.Flags)
+    table.clear(self._userCache)
+    table.clear(self._userFetching)
 
     self._themePreset = nil
     self._cursorToggle = nil
     self._cursorOriginalMouseIcon = nil
-    self._cursorConn = nil
-    self._cursorDraw = nil
     self._activePicker = nil
     self._activePickerOwner = nil
     self._notifViewer = nil
+    self._listening = false
+    self._listeningStart = nil
 end
 
 local function InRect(gui, pos)
@@ -1165,7 +1183,7 @@ local function attachTooltip(target, text)
         end
 
         tip = New("Frame", {
-            AnchorPoint = Vector2.new(0.5, 1),
+            AnchorPoint = Vector2.new(0.5, 0),
             Position = UDim2.fromOffset(0, 0),
             Size = UDim2.fromOffset(0, 0),
             AutomaticSize = Enum.AutomaticSize.XY,
@@ -1195,7 +1213,7 @@ local function attachTooltip(target, text)
             if not tip or not tip.Parent then return end
             local pos = target.AbsolutePosition
             local size = target.AbsoluteSize
-            tip.Position = UDim2.fromOffset(pos.X + size.X / 2, pos.Y - 6)
+            tip.Position = UDim2.fromOffset(pos.X + size.X / 2, pos.Y + size.Y + 6)
         end)
     end)
 
@@ -2776,10 +2794,7 @@ function Library:AddWindow(cfg)
         showConfirm(true)
     end)
     Connect(yesBtn.MouseButton1Click, function()
-        showConfirm(false)
-        task.delay(0.25, function()
-            Library:Unload()
-        end)
+        Library:Unload()
     end)
     Connect(noBtn.MouseButton1Click, function()
         showConfirm(false)
