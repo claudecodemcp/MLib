@@ -2429,15 +2429,13 @@ function Library:AddWindow(cfg)
 
     local function updateTabDivider()
         local s = mainScale.Scale
-        local leftEdge, maxTabsEnd = getTabBounds()
-        local contentWidth = math.min(tabLayout.AbsoluteContentSize.X / s, maxTabsEnd - leftEdge)
-        local x = math.floor(leftEdge + contentWidth + 0.5) + 12
+        local _, maxTabsEnd = getTabBounds()
+        local x = math.floor(maxTabsEnd + 0.5) + 12
         tabDivider.Position = UDim2.fromOffset(x, 12)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
     Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
     Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabDivider)
-    Connect(tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"), updateTabDivider)
     task.defer(updateTabDivider)
 
     local bellBlock = New("TextButton", {
