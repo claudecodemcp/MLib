@@ -227,7 +227,7 @@ function Library:_ApplyGlassShine(win)
                 Size = UDim2.fromScale(1, 1),
                 BackgroundColor3 = Color3.new(1, 1, 1),
                 BackgroundTransparency = 0,
-                ZIndex = 0,
+                ZIndex = 50,
             }, win.Main)
             Corner(shine, 18)
             New("UIGradient", {
@@ -412,41 +412,68 @@ end
 
 function Library:Unload()
     for idx, opt in pairs(self.Options) do
-        if opt.Type == "Toggle" and type(opt.SetValue) == "function" then
-            pcall(function() opt:SetValue(false) end)
-        elseif opt.Type == "Slider" and type(opt.SetValue) == "function" then
-            local min = opt.Min or 0
-            pcall(function() opt:SetValue(min) end)
-        end
+        pcall(function()
+            if opt.Type == "Toggle" and type(opt.SetValue) == "function" then
+                opt:SetValue(false)
+            elseif opt.Type == "Slider" and type(opt.SetValue) == "function" then
+                opt:SetValue(opt.Min or 0)
+            elseif opt.Type == "Keybind" and type(opt.SetValue) == "function" then
+                opt:SetValue(Enum.KeyCode.Unknown)
+            elseif opt.Type == "Input" and type(opt.SetValue) == "function" then
+                opt:SetValue("")
+            elseif opt.Type == "ColorPicker" and type(opt.SetValue) == "function" then
+                opt:SetValue(Color3.fromRGB(255, 255, 255))
+            end
+        end)
     end
+
     self:SetCustomCursor(false)
+
     for _, conn in ipairs(self.Connections) do
         pcall(function() conn:Disconnect() end)
     end
     table.clear(self.Connections)
+
     local parent = GuiParent()
     if parent then
         for _, child in ipairs(parent:GetChildren()) do
             local n = child.Name
-            if n == "UILib" or n == "UILibNotifications" or n == "UILibFloating" or n == "UILibPickerOverlay" or n == "UILibPopouts" then
+            if n == "UILib"
+                or n == "UILibNotifications"
+                or n == "UILibFloating"
+                or n == "UILibPickerOverlay"
+                or n == "UILibPopouts"
+                or n == "UILibTooltips" then
                 pcall(function() child:Destroy() end)
             end
         end
     end
+
     local Lighting = game:GetService("Lighting")
     local blur = Lighting:FindFirstChild("UILibBlur")
     if blur then pcall(function() blur:Destroy() end) end
+
     if self._dropdownListener then pcall(function() self._dropdownListener:Disconnect() end) end
     if self._pickerCloser then pcall(function() self._pickerCloser:Disconnect() end) end
+    if self._cursorConn then pcall(function() self._cursorConn:Disconnect() end) end
+
     table.clear(self.Windows)
     table.clear(self._themed)
     table.clear(self._themeHooks)
     table.clear(self._themePickerList)
+    table.clear(self._activeToasts)
+    table.clear(self.Notifications)
+    table.clear(self.Options)
+    table.clear(self.Flags)
+
     self._themePreset = nil
     self._cursorToggle = nil
     self._cursorOriginalMouseIcon = nil
-    table.clear(self.Options)
-    table.clear(self.Flags)
+    self._cursorConn = nil
+    self._cursorDraw = nil
+    self._activePicker = nil
+    self._activePickerOwner = nil
+    self._notifViewer = nil
 end
 
 local function InRect(gui, pos)
@@ -1118,6 +1145,68 @@ function Library:FetchProfile(value, callback)
     return FetchProfile(value, callback)
 end
 
+local function attachTooltip(target, text)
+    if not text or text == "" then return end
+    local tip = nil
+
+    Connect(target.MouseEnter, function()
+        if tip then tip:Destroy() tip = nil end
+
+        local parent = GuiParent()
+        local tipGui = parent:FindFirstChild("UILibTooltips")
+        if not tipGui then
+            tipGui = New("ScreenGui", {
+                Name = "UILibTooltips",
+                ResetOnSpawn = false,
+                DisplayOrder = 300,
+                IgnoreGuiInset = true,
+                ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+            }, parent)
+        end
+
+        tip = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 1),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.fromOffset(0, 0),
+            AutomaticSize = Enum.AutomaticSize.XY,
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = T.ElementTransparency or 0.55,
+            ZIndex = 300,
+        }, tipGui)
+        Corner(tip, 8)
+        Stroke(tip, T.Stroke, 0.4)
+        Pad(tip, 8, 4, 8, 4)
+
+        New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(0, 0),
+            AutomaticSize = Enum.AutomaticSize.XY,
+            Text = tostring(text),
+            TextSize = 13,
+            TextColor3 = TK.Text,
+            TextTransparency = Library.TextTransparency,
+            Font = T.Font,
+            TextWrapped = false,
+            RichText = true,
+            ZIndex = 301,
+        }, tip)
+
+        task.defer(function()
+            if not tip or not tip.Parent then return end
+            local pos = target.AbsolutePosition
+            local size = target.AbsoluteSize
+            tip.Position = UDim2.fromOffset(pos.X + size.X / 2, pos.Y - 6)
+        end)
+    end)
+
+    Connect(target.MouseLeave, function()
+        if tip then
+            tip:Destroy()
+            tip = nil
+        end
+    end)
+end
+
 local function BuildElements(holder, reg)
     local api = {}
 
@@ -1201,6 +1290,7 @@ local function BuildElements(holder, reg)
         o = o or {}
         local obj = { Value = o.Default or false, Type = "Toggle" }
         attachCallbacks(obj)
+        obj._inlineElements = {}
 
         local row = New("TextButton", {
             Text = "",
@@ -1235,6 +1325,39 @@ local function BuildElements(holder, reg)
         }, box)
         Library:ApplyIcon(check, "check")
 
+        if o.Tooltip and o.Tooltip ~= "" then
+            attachTooltip(box, o.Tooltip)
+        end
+
+        local function repositionInline()
+            local sorted = {}
+            for _, elem in ipairs(obj._inlineElements) do
+                if elem.type == "Keybind" then table.insert(sorted, elem) end
+            end
+            for _, elem in ipairs(obj._inlineElements) do
+                if elem.type == "ColorPicker" then table.insert(sorted, elem) end
+            end
+
+            local rightOffset = 36
+            for _, elem in ipairs(sorted) do
+                elem.instance.AnchorPoint = Vector2.new(1, 0.5)
+                elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
+                rightOffset = rightOffset + elem.width + 6
+            end
+
+            local totalWidth = 0
+            for _, elem in ipairs(sorted) do
+                totalWidth = totalWidth + elem.width
+            end
+            local count = #sorted
+            local labelPad = 42
+            if count > 0 then
+                labelPad = 42 + totalWidth + 6 * (count - 1)
+            end
+            l.Size = UDim2.new(1, -labelPad, 1, 0)
+        end
+        obj._repositionInline = repositionInline
+
         function obj:SetValue(v, silent)
             obj.Value = not not v
             Library.Flags[idx] = obj.Value
@@ -1260,8 +1383,8 @@ local function BuildElements(holder, reg)
             kbOpts = kbOpts or {}
 
             local keyChip = New("TextButton", {
-                AnchorPoint = Vector2.new(0, 0.5),
-                Position = UDim2.new(0, 0, 0.5, 0),
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -36, 0.5, 0),
                 Size = UDim2.fromOffset(24, 24),
                 AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundColor3 = TK.Element,
@@ -1280,14 +1403,21 @@ local function BuildElements(holder, reg)
             Pad(keyChip, 6, 0, 6, 0)
             New("UISizeConstraint", { MinSize = Vector2.new(24, 24) }, keyChip)
 
-            local function updateLabelPos()
-                local chipWidth = keyChip.AbsoluteSize.X
-                if chipWidth <= 0 then chipWidth = 24 end
-                l.Position = UDim2.fromOffset(chipWidth + 6, 0)
-                l.Size = UDim2.new(1, -42 - chipWidth - 6, 1, 0)
-            end
-            Connect(keyChip:GetPropertyChangedSignal("AbsoluteSize"), updateLabelPos)
-            task.defer(updateLabelPos)
+            local elemEntry = { instance = keyChip, width = 24, type = "Keybind" }
+            table.insert(obj._inlineElements, elemEntry)
+
+            Connect(keyChip:GetPropertyChangedSignal("AbsoluteSize"), function()
+                local w = keyChip.AbsoluteSize.X
+                if w > 0 then
+                    elemEntry.width = w
+                    repositionInline()
+                end
+            end)
+            task.defer(function()
+                local w = keyChip.AbsoluteSize.X
+                if w > 0 then elemEntry.width = w end
+                repositionInline()
+            end)
 
             local listening = false
             local boundKey = Enum.KeyCode.Unknown
@@ -1368,6 +1498,60 @@ local function BuildElements(holder, reg)
             Library.Options[kbName] = kbObj
             Library.Flags[kbName] = boundKey
             return kbObj
+        end
+
+        function obj:AddInlineColorPicker(cpName, cpOpts)
+            cpOpts = cpOpts or {}
+
+            local swatch = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -36, 0.5, 0),
+                Size = UDim2.fromOffset(22, 22),
+                BackgroundColor3 = cpOpts.Default or Color3.fromRGB(255, 255, 255),
+                Text = "",
+                AutoButtonColor = false,
+                ZIndex = 2,
+            }, row)
+            Corner(swatch, 6)
+            Stroke(swatch, T.Stroke, 0.4)
+
+            local elemEntry = { instance = swatch, width = 22, type = "ColorPicker" }
+            table.insert(obj._inlineElements, elemEntry)
+            repositionInline()
+
+            local colorObj = {
+                Value = cpOpts.Default or Color3.fromRGB(255, 255, 255),
+                Type = "ColorPicker",
+                Name = cpName,
+            }
+            attachCallbacks(colorObj)
+
+            function colorObj:SetValue(color, silent)
+                if typeof(color) ~= "Color3" then return end
+                colorObj.Value = color
+                swatch.BackgroundColor3 = color
+                Library.Flags[cpName] = color
+                if not silent then emit(colorObj, cpOpts, color) end
+            end
+
+            Connect(swatch.MouseButton1Click, function()
+                if (tick() - (Library._pickerGuard or 0)) < 0.15 then return end
+                if Library._activePickerOwner == swatch then
+                    Library:CloseActivePicker()
+                else
+                    openColorPicker(swatch, colorObj.Value, function(newColor)
+                        colorObj.Value = newColor
+                        swatch.BackgroundColor3 = newColor
+                        Library.Flags[cpName] = newColor
+                        emit(colorObj, cpOpts, newColor)
+                    end)
+                end
+            end)
+
+            Library.Options[cpName] = colorObj
+            Library.Flags[cpName] = colorObj.Value
+
+            return colorObj
         end
 
         obj.Container = row
@@ -2498,7 +2682,7 @@ function Library:AddWindow(cfg)
     local confirmBox = New("Frame", {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(280, 140),
+        Size = UDim2.fromOffset(280, 130),
         BackgroundColor3 = TK.Panel,
         BackgroundTransparency = 1,
         ZIndex = 101,
@@ -2506,49 +2690,62 @@ function Library:AddWindow(cfg)
     Corner(confirmBox, 14)
     Stroke(confirmBox, T.Stroke, 0.3)
 
-    local confirmTitle = Label(confirmBox, "Are you sure you want to close the ui?", 15, "Text")
-    confirmTitle.Size = UDim2.new(1, -24, 0, 40)
-    confirmTitle.Position = UDim2.fromOffset(12, 16)
+    local confirmTitle = Label(confirmBox, "Close the UI?", 15, "Text", T.FontTitle)
+    confirmTitle.Position = UDim2.fromOffset(12, 20)
+    confirmTitle.Size = UDim2.new(1, -24, 0, 20)
     confirmTitle.TextXAlignment = Enum.TextXAlignment.Center
-    confirmTitle.TextWrapped = true
     confirmTitle.ZIndex = 102
 
+    local confirmSub = Label(confirmBox, "This will unload all features and close the interface.", 12, "SubText")
+    confirmSub.Position = UDim2.fromOffset(12, 44)
+    confirmSub.Size = UDim2.new(1, -24, 0, 32)
+    confirmSub.TextXAlignment = Enum.TextXAlignment.Center
+    confirmSub.TextWrapped = true
+    confirmSub.ZIndex = 102
+
     local btnRow = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 1),
-        Position = UDim2.new(0.5, 0, 1, -16),
-        Size = UDim2.fromOffset(220, 36),
+        Position = UDim2.fromOffset(12, 86),
+        Size = UDim2.new(1, -24, 0, 32),
         BackgroundTransparency = 1,
         ZIndex = 102,
     }, confirmBox)
-    local btnList = List(btnRow, 12, Enum.FillDirection.Horizontal)
+    local btnList = List(btnRow, 10, Enum.FillDirection.Horizontal)
     btnList.HorizontalAlignment = Enum.HorizontalAlignment.Center
     btnList.VerticalAlignment = Enum.VerticalAlignment.Center
 
     local yesBtn = New("TextButton", {
-        Size = UDim2.fromOffset(90, 34),
-        BackgroundColor3 = Color3.fromRGB(60, 180, 90),
-        BackgroundTransparency = 0.15,
+        Size = UDim2.fromOffset(100, 32),
+        BackgroundColor3 = TK.Element,
+        BackgroundTransparency = TK.ElementTransparency,
         Text = "Yes",
         TextSize = 14,
-        TextColor3 = Color3.new(1, 1, 1),
+        TextColor3 = TK.Text,
+        TextTransparency = Library.TextTransparency,
         Font = T.Font,
         AutoButtonColor = false,
         ZIndex = 103,
     }, btnRow)
     Corner(yesBtn, 10)
+    Stroke(yesBtn, T.Stroke, 0.4)
+    Connect(yesBtn.MouseEnter, function() Tween(yesBtn, 0.12, { BackgroundColor3 = T.Hover }) end)
+    Connect(yesBtn.MouseLeave, function() Tween(yesBtn, 0.12, { BackgroundColor3 = T.Element }) end)
 
     local noBtn = New("TextButton", {
-        Size = UDim2.fromOffset(90, 34),
-        BackgroundColor3 = Color3.fromRGB(200, 60, 60),
-        BackgroundTransparency = 0.15,
+        Size = UDim2.fromOffset(100, 32),
+        BackgroundColor3 = TK.Element,
+        BackgroundTransparency = TK.ElementTransparency,
         Text = "No",
         TextSize = 14,
-        TextColor3 = Color3.new(1, 1, 1),
+        TextColor3 = TK.Text,
+        TextTransparency = Library.TextTransparency,
         Font = T.Font,
         AutoButtonColor = false,
         ZIndex = 103,
     }, btnRow)
     Corner(noBtn, 10)
+    Stroke(noBtn, T.Stroke, 0.4)
+    Connect(noBtn.MouseEnter, function() Tween(noBtn, 0.12, { BackgroundColor3 = T.Hover }) end)
+    Connect(noBtn.MouseLeave, function() Tween(noBtn, 0.12, { BackgroundColor3 = T.Element }) end)
 
     local function showConfirm(show)
         if show then
@@ -2557,10 +2754,16 @@ function Library:AddWindow(cfg)
             confirmBox.BackgroundTransparency = 1
             confirmBox.Size = UDim2.fromOffset(260, 120)
             Tween(confirmOverlay, 0.22, { BackgroundTransparency = 0.45 })
-            Tween(confirmBox, 0.28, { BackgroundTransparency = T.BgTransparency or 0.2, Size = UDim2.fromOffset(280, 140) }, Enum.EasingStyle.Quint)
+            Tween(confirmBox, 0.28, {
+                BackgroundTransparency = T.GroupTransparency or 0.7,
+                Size = UDim2.fromOffset(280, 130),
+            })
         else
             Tween(confirmOverlay, 0.2, { BackgroundTransparency = 1 })
-            Tween(confirmBox, 0.2, { BackgroundTransparency = 1, Size = UDim2.fromOffset(260, 120) })
+            Tween(confirmBox, 0.2, {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(260, 120),
+            })
             task.delay(0.22, function()
                 if confirmOverlay.BackgroundTransparency >= 0.99 then
                     confirmOverlay.Visible = false
@@ -2581,10 +2784,6 @@ function Library:AddWindow(cfg)
     Connect(noBtn.MouseButton1Click, function()
         showConfirm(false)
     end)
-    Connect(yesBtn.MouseEnter, function() Tween(yesBtn, 0.12, { BackgroundTransparency = 0 }) end)
-    Connect(yesBtn.MouseLeave, function() Tween(yesBtn, 0.12, { BackgroundTransparency = 0.15 }) end)
-    Connect(noBtn.MouseEnter, function() Tween(noBtn, 0.12, { BackgroundTransparency = 0 }) end)
-    Connect(noBtn.MouseLeave, function() Tween(noBtn, 0.12, { BackgroundTransparency = 0.15 }) end)
 
     local content = New("Frame", {
         BackgroundTransparency = 1,
