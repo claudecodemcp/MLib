@@ -1113,7 +1113,6 @@ function Library:AddOverlay(o)
     attachCallbacks(obj)
 
     local positionKey = o.PositionKey or o.Name or "Overlay"
-    local savePosition = o.SavePosition ~= false
 
     local frame = New("Frame", {
         Name = o.Name or "Overlay",
@@ -1126,8 +1125,12 @@ function Library:AddOverlay(o)
         Active = true,
     }, gui)
 
-    if savePosition then
-        loadOverlayPosition(positionKey, frame)
+    function obj:SavePosition()
+        saveOverlayPosition(positionKey, frame)
+    end
+
+    function obj:LoadPosition()
+        return loadOverlayPosition(positionKey, frame)
     end
     Corner(frame, 12)
     Stroke(frame, T.Stroke, 0.5)
@@ -1219,9 +1222,6 @@ function Library:AddOverlay(o)
     end)
     Connect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if dragging and savePosition then
-                saveOverlayPosition(positionKey, frame)
-            end
             dragging = false
         end
     end)
