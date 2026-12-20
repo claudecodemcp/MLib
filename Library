@@ -1055,6 +1055,45 @@ function Library:Notify(text, duration)
     return entry
 end
 
+local function overlayPositionPath(key)
+    return "UILib/positions/" .. key .. ".pos"
+end
+
+local function saveOverlayPosition(key, frame)
+    pcall(function()
+        if not writefile then return end
+        if makefolder and isfolder then
+            if not isfolder("UILib") then pcall(makefolder, "UILib") end
+            if not isfolder("UILib/positions") then pcall(makefolder, "UILib/positions") end
+        end
+        local pos = frame.Position
+        local anchor = frame.AnchorPoint
+        local data = {
+            xs = pos.X.Scale, xo = pos.X.Offset,
+            ys = pos.Y.Scale, yo = pos.Y.Offset,
+            ax = anchor.X, ay = anchor.Y,
+        }
+        writefile(overlayPositionPath(key), HttpService:JSONEncode(data))
+    end)
+end
+
+local function loadOverlayPosition(key, frame)
+    local applied = false
+    pcall(function()
+        if not readfile or not isfile then return end
+        local path = overlayPositionPath(key)
+        if not isfile(path) then return end
+        local data = HttpService:JSONDecode(readfile(path))
+        if type(data) ~= "table" then return end
+        local xs, xo, ys, yo = tonumber(data.xs), tonumber(data.xo), tonumber(data.ys), tonumber(data.yo)
+        if xs == nil or xo == nil or ys == nil or yo == nil then return end
+        frame.AnchorPoint = Vector2.new(tonumber(data.ax) or frame.AnchorPoint.X, tonumber(data.ay) or frame.AnchorPoint.Y)
+        frame.Position = UDim2.new(xs, xo, ys, yo)
+        applied = true
+    end)
+    return applied
+end
+
 function Library:AddOverlay(o)
     o = o or {}
 
@@ -1073,6 +1112,9 @@ function Library:AddOverlay(o)
     local obj = { Type = "Overlay", Value = tostring(o.Text or "") }
     attachCallbacks(obj)
 
+    local positionKey = o.PositionKey or o.Name or "Overlay"
+    local savePosition = o.SavePosition ~= false
+
     local frame = New("Frame", {
         Name = o.Name or "Overlay",
         AnchorPoint = o.AnchorPoint or Vector2.new(1, 0),
@@ -1083,6 +1125,10 @@ function Library:AddOverlay(o)
         BackgroundTransparency = TK.GroupTransparency,
         Active = true,
     }, gui)
+
+    if savePosition then
+        loadOverlayPosition(positionKey, frame)
+    end
     Corner(frame, 12)
     Stroke(frame, T.Stroke, 0.5)
 
@@ -1173,6 +1219,9 @@ function Library:AddOverlay(o)
     end)
     Connect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging and savePosition then
+                saveOverlayPosition(positionKey, frame)
+            end
             dragging = false
         end
     end)
