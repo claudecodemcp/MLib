@@ -1109,46 +1109,50 @@ function Library:AddOverlay(o)
         }, parent)
     end
 
-    local obj = { Type = "Overlay", Value = tostring(o.Text or "") }
-    attachCallbacks(obj)
-
     local positionKey = o.PositionKey or o.Name or "Overlay"
+    local obj = {
+        Type = "Overlay",
+        Value = tostring(o.Text or o.Default or ""),
+        Name = positionKey,
+    }
+    attachCallbacks(obj)
 
     local frame = New("Frame", {
         Name = o.Name or "Overlay",
         AnchorPoint = o.AnchorPoint or Vector2.new(1, 0),
         Position = o.Position or UDim2.new(1, -16, 0, 16),
-        Size = UDim2.fromOffset(0, 34),
+        Size = UDim2.fromOffset(0, 28),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundColor3 = TK.Group,
         BackgroundTransparency = TK.GroupTransparency,
         Active = true,
+        ClipsDescendants = true,
     }, gui)
 
-    function obj:SavePosition()
-        saveOverlayPosition(positionKey, frame)
-    end
-
-    function obj:LoadPosition()
-        return loadOverlayPosition(positionKey, frame)
-    end
-    Corner(frame, 12)
-    Stroke(frame, T.Stroke, 0.5)
+    Corner(frame, 6)
+    local stroke = New("UIStroke", {
+        Color = TK.Stroke,
+        Transparency = 0.25,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1.5,
+    }, frame)
+    bindTheme(stroke, "Color", "Stroke")
 
     local content = New("Frame", {
         Size = UDim2.new(0, 0, 1, 0),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
     }, frame)
-    Pad(content, 12, 0, 12, 0)
-    local layout = List(content, 8, Enum.FillDirection.Horizontal)
+    Pad(content, 10, 0, 10, 0)
+    local layout = List(content, 6, Enum.FillDirection.Horizontal)
     layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
     local iconImg = nil
     if o.Icon then
         iconImg = New("ImageLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
+            Size = UDim2.fromOffset(14, 14),
             ImageColor3 = TK.Text,
             LayoutOrder = 1,
         }, content)
@@ -1169,6 +1173,44 @@ function Library:AddOverlay(o)
     obj.Content = content
     obj.Label = label
     obj.Container = frame
+    obj.PositionKey = positionKey
+
+    function obj:GetPositionData()
+        local pos = frame.Position
+        local anchor = frame.AnchorPoint
+        return {
+            xs = pos.X.Scale, xo = pos.X.Offset,
+            ys = pos.Y.Scale, yo = pos.Y.Offset,
+            ax = anchor.X, ay = anchor.Y,
+        }
+    end
+
+    function obj:SetPositionData(data)
+        if type(data) ~= "table" then return end
+        local xs, xo = tonumber(data.xs), tonumber(data.xo)
+        local ys, yo = tonumber(data.ys), tonumber(data.yo)
+        if xs == nil or xo == nil or ys == nil or yo == nil then return end
+        frame.AnchorPoint = Vector2.new(tonumber(data.ax) or frame.AnchorPoint.X, tonumber(data.ay) or frame.AnchorPoint.Y)
+        frame.Position = UDim2.new(xs, xo, ys, yo)
+    end
+
+    function obj:SavePosition()
+        saveOverlayPosition(positionKey, frame)
+    end
+
+    function obj:LoadPosition()
+        return loadOverlayPosition(positionKey, frame)
+    end
+
+    function obj:SetValue(v, silent)
+        if type(v) == "table" and (v.xs or v.xo) then
+            self:SetPositionData(v)
+            if not silent then emit(self, o, v) end
+            return
+        end
+        self:SetText(v)
+        if not silent then emit(self, o, self.Value) end
+    end
 
     function obj:SetText(text)
         text = tostring(text or "")
@@ -1183,7 +1225,7 @@ function Library:AddOverlay(o)
         if not iconImg then
             iconImg = New("ImageLabel", {
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(16, 16),
+                Size = UDim2.fromOffset(14, 14),
                 ImageColor3 = TK.Text,
                 LayoutOrder = 1,
             }, content)
@@ -1195,7 +1237,7 @@ function Library:AddOverlay(o)
     end
 
     function obj:SetVisible(state)
-        frame.Visible = state
+        frame.Visible = not not state
     end
 
     function obj:Destroy()
@@ -1222,12 +1264,27 @@ function Library:AddOverlay(o)
     end)
     Connect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
+            if dragging then
+                dragging = false
+                obj:SavePosition()
+                if positionKey then
+                    Library.Flags[positionKey] = obj:GetPositionData()
+                end
+            end
         end
     end)
 
     if o.Default then
         obj:SetText(o.Default)
+    end
+
+    task.defer(function()
+        obj:LoadPosition()
+    end)
+
+    if positionKey then
+        Library.Options[positionKey] = obj
+        Library.Flags[positionKey] = obj:GetPositionData()
     end
 
     return obj
@@ -3798,6 +3855,12 @@ local function serializeValue(opt)
         if opt._getState then
             local ok, val = pcall(opt._getState)
             if ok then return val end
+        end
+        return nil
+    elseif t == "Overlay" then
+        if type(opt.GetPositionData) == "function" then
+            local ok, data = pcall(opt.GetPositionData, opt)
+            if ok and type(data) == "table" then return data end
         end
         return nil
     end
