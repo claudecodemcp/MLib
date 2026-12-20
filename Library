@@ -1055,6 +1055,135 @@ function Library:Notify(text, duration)
     return entry
 end
 
+function Library:AddOverlay(o)
+    o = o or {}
+
+    local parent = GuiParent()
+    local gui = parent:FindFirstChild("UILibFloating")
+    if not gui then
+        gui = New("ScreenGui", {
+            Name = "UILibFloating",
+            ResetOnSpawn = false,
+            DisplayOrder = 150,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local obj = { Type = "Overlay", Value = tostring(o.Text or "") }
+    attachCallbacks(obj)
+
+    local frame = New("Frame", {
+        Name = o.Name or "Overlay",
+        AnchorPoint = o.AnchorPoint or Vector2.new(1, 0),
+        Position = o.Position or UDim2.new(1, -16, 0, 16),
+        Size = UDim2.fromOffset(0, 34),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundColor3 = TK.Group,
+        BackgroundTransparency = TK.GroupTransparency,
+        Active = true,
+    }, gui)
+    Corner(frame, 12)
+    Stroke(frame, T.Stroke, 0.5)
+
+    local content = New("Frame", {
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+    }, frame)
+    Pad(content, 12, 0, 12, 0)
+    local layout = List(content, 8, Enum.FillDirection.Horizontal)
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local iconImg = nil
+    if o.Icon then
+        iconImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(16, 16),
+            ImageColor3 = TK.Text,
+            LayoutOrder = 1,
+        }, content)
+        if not Library:ApplyIcon(iconImg, o.Icon) then
+            iconImg:Destroy()
+            iconImg = nil
+        end
+    end
+
+    local label = Label(content, obj.Value, o.TextSize or 13, "Text")
+    label.Size = UDim2.fromOffset(0, 16)
+    label.AutomaticSize = Enum.AutomaticSize.X
+    label.LayoutOrder = 2
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.TextTruncate = Enum.TextTruncate.None
+
+    obj.Frame = frame
+    obj.Content = content
+    obj.Label = label
+    obj.Container = frame
+
+    function obj:SetText(text)
+        text = tostring(text or "")
+        obj.Value = text
+        label.Text = text
+        for _, fn in ipairs(obj._listeners or {}) do
+            safeCall(fn, text)
+        end
+    end
+
+    function obj:SetIcon(name)
+        if not iconImg then
+            iconImg = New("ImageLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(16, 16),
+                ImageColor3 = TK.Text,
+                LayoutOrder = 1,
+            }, content)
+        end
+        if not Library:ApplyIcon(iconImg, name) then
+            iconImg:Destroy()
+            iconImg = nil
+        end
+    end
+
+    function obj:SetVisible(state)
+        frame.Visible = state
+    end
+
+    function obj:Destroy()
+        frame:Destroy()
+    end
+
+    local draggable = o.Draggable ~= false
+    local dragging, dragStart, startPos = false, nil, nil
+
+    Connect(frame.InputBegan, function(input)
+        if not draggable then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+        end
+    end)
+    Connect(UIS.InputChanged, function(input)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    Connect(UIS.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    if o.Default then
+        obj:SetText(o.Default)
+    end
+
+    return obj
+end
+
 local function ProfileCacheKey(value)
     if type(value) == "table" then
         return tostring(value.UserId or value.Id or value.userId or value.id
