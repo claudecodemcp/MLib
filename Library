@@ -1460,6 +1460,8 @@ local function attachTooltip(target, text)
     end)
 end
 
+local openConfigPanel, closeConfigPanel
+
 local function BuildElements(holder, reg)
     local api = {}
 
@@ -1591,7 +1593,8 @@ local function BuildElements(holder, reg)
                 if elem.type == "ColorPicker" then table.insert(sorted, elem) end
             end
 
-            local rightOffset = 36
+            local gearPad = obj._gear and 22 or 0
+            local rightOffset = 36 + gearPad
             for _, elem in ipairs(sorted) do
                 elem.instance.AnchorPoint = Vector2.new(1, 0.5)
                 elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
@@ -1603,9 +1606,9 @@ local function BuildElements(holder, reg)
                 totalWidth = totalWidth + elem.width
             end
             local count = #sorted
-            local labelPad = 42
+            local labelPad = 42 + gearPad
             if count > 0 then
-                labelPad = 42 + totalWidth + 6 * (count - 1)
+                labelPad = labelPad + totalWidth + 6 * (count - 1)
             end
             l.Size = UDim2.new(1, -labelPad, 1, 0)
         end
@@ -1803,6 +1806,37 @@ local function BuildElements(holder, reg)
 
             Library.Options[cpName] = colorObj
             Library.Flags[cpName] = colorObj.Value
+
+                    function obj:EnableConfigure(builderFn, title)
+            if obj._gear then return obj end
+
+            local gear = New("ImageButton", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -36, 0.5, 0),
+                Size = UDim2.fromOffset(16, 16),
+                BackgroundTransparency = 1,
+                ImageColor3 = TK.Accent,
+                AutoButtonColor = false,
+                ZIndex = 2,
+            }, row)
+            Library:ApplyIcon(gear, "settings")
+
+            obj._gear = gear
+            repositionInline()
+
+            Connect(gear.MouseEnter, function() Tween(gear, 0.12, { ImageColor3 = T.Text }) end)
+            Connect(gear.MouseLeave, function() Tween(gear, 0.12, { ImageColor3 = T.Accent }) end)
+
+            Connect(gear.MouseButton1Click, function()
+                if Library._activeConfigPanelOwner == gear then
+                    closeConfigPanel()
+                else
+                    openConfigPanel(gear, builderFn, title or (o.Text or idx))
+                end
+            end)
+
+            return obj
+        end
 
             return colorObj
         end
@@ -2574,6 +2608,113 @@ local function BuildElements(holder, reg)
     return api
 end
 
+openConfigPanel = function(gear, builderFn, title)
+    closeConfigPanel()
+    Library._activeConfigPanelOwner = gear
+
+    local parent = GuiParent()
+    local pickerGui = parent:FindFirstChild("UILibPickerOverlay")
+    if not pickerGui then
+        pickerGui = New("ScreenGui", {
+            Name = "UILibPickerOverlay",
+            ResetOnSpawn = false,
+            DisplayOrder = 250,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local panelW = 240
+    local panel = New("Frame", {
+        Size = UDim2.fromOffset(panelW, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = TK.Panel,
+        Active = true,
+        ZIndex = 250,
+        ClipsDescendants = true,
+    }, pickerGui)
+    Corner(panel, 12)
+    Stroke(panel, T.Stroke, 0.3)
+
+    local topOffset = 8
+    if title and title ~= "" then
+        local titleLbl = Label(panel, tostring(title), 14, "Text", T.FontTitle)
+        titleLbl.Position = UDim2.fromOffset(12, 10)
+        titleLbl.Size = UDim2.new(1, -24, 0, 18)
+        titleLbl.ZIndex = 251
+
+        New("Frame", {
+            Position = UDim2.fromOffset(0, 34),
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = TK.Stroke,
+            BackgroundTransparency = TK.DividerTransparency,
+            ZIndex = 251,
+        }, panel)
+        topOffset = 40
+    end
+
+    local scroller = New("ScrollingFrame", {
+        Position = UDim2.fromOffset(0, topOffset),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+        ZIndex = 251,
+    }, panel)
+    List(scroller, 8)
+    Pad(scroller, 10, (title and title ~= "") and 2 or 10, 10, 10)
+
+    local function reg(idx, obj)
+        if idx then
+            Library.Options[idx] = obj
+            Library.Flags[idx] = obj.Value
+        end
+    end
+
+    local api = BuildElements(scroller, reg)
+    if type(builderFn) == "function" then
+        pcall(builderFn, api)
+    end
+
+    task.defer(function()
+        if not panel or not panel.Parent then return end
+        local gpos = gear.AbsolutePosition
+        local gsize = gear.AbsoluteSize
+        local panelH = panel.AbsoluteSize.Y
+        local viewport = workspace.CurrentCamera.ViewportSize
+        local x = gpos.X + gsize.X - panelW
+        local y = gpos.Y + gsize.Y + 6
+        if y + panelH > viewport.Y then
+            y = gpos.Y - panelH - 6
+        end
+        if x < 4 then x = 4 end
+        panel.Position = UDim2.fromOffset(x, y)
+    end)
+
+    Library._activeConfigPanel = panel
+end
+
+closeConfigPanel = function()
+    if Library._activeConfigPanel then
+        pcall(function() Library._activeConfigPanel:Destroy() end)
+        Library._activeConfigPanel = nil
+    end
+    Library._activeConfigPanelOwner = nil
+end
+
+if not Library._configPanelCloser then
+    Library._configPanelCloser = UIS.InputBegan:Connect(function(input)
+        if not Library._activeConfigPanel then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if InRect(Library._activeConfigPanel, input.Position) then return end
+        if Library._activeConfigPanelOwner and InRect(Library._activeConfigPanelOwner, input.Position) then return end
+        closeConfigPanel()
+    end)
+end
+
 function Library:AddWindow(cfg)
     cfg = cfg or {}
     local toggleKey = cfg.ToggleKey or Enum.KeyCode.RightShift
@@ -3038,7 +3179,7 @@ function Library:AddWindow(cfg)
     local content = New("Frame", {
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(14, 14),
-        Size = UDim2.new(1, -28, 1, -52),
+        Size = UDim2.new(1, -28, 1, -34),
     }, main)
 
     local contentBg = New("Frame", {
@@ -3195,7 +3336,7 @@ function Library:AddWindow(cfg)
 
     New("Frame", {
         Name = "FooterDivider",
-        Position = UDim2.new(0, 14, 1, -32),
+        Position = UDim2.new(0, 14, 1, -24),
         Size = UDim2.new(1, -28, 0, 1),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
@@ -3203,8 +3344,8 @@ function Library:AddWindow(cfg)
 
     local footer = New("Frame", {
         Name = "Footer",
-        Position = UDim2.new(0, 14, 1, -30),
-        Size = UDim2.new(1, -28, 0, 20),
+        Position = UDim2.new(0, 14, 1, -22),
+        Size = UDim2.new(1, -28, 0, 16),
         BackgroundTransparency = 1,
     }, main)
     Win.Footer = footer
