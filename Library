@@ -1536,24 +1536,20 @@ local function BuildElements(holder, reg)
                 if elem.type == "ColorPicker" then table.insert(sorted, elem) end
             end
 
-            local gearPad = obj._gear and 22 or 0
-            local rightOffset = 36 + gearPad
+            local rightOffset = 8 + 22 + 6
+            if obj._gear then
+                obj._gear.AnchorPoint = Vector2.new(1, 0.5)
+                obj._gear.Position = UDim2.new(1, -rightOffset, 0.5, 0)
+                rightOffset = rightOffset + 16 + 6
+            end
+
             for _, elem in ipairs(sorted) do
                 elem.instance.AnchorPoint = Vector2.new(1, 0.5)
                 elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
                 rightOffset = rightOffset + elem.width + 6
             end
 
-            local totalWidth = 0
-            for _, elem in ipairs(sorted) do
-                totalWidth = totalWidth + elem.width
-            end
-            local count = #sorted
-            local labelPad = 42 + gearPad
-            if count > 0 then
-                labelPad = labelPad + totalWidth + 6 * (count - 1)
-            end
-            l.Size = UDim2.new(1, -labelPad, 1, 0)
+            l.Size = UDim2.new(1, -(rightOffset + 6), 1, 0)
         end
         obj._repositionInline = repositionInline
 
@@ -1761,9 +1757,9 @@ local function BuildElements(holder, reg)
                 Position = UDim2.new(1, -36, 0.5, 0),
                 Size = UDim2.fromOffset(16, 16),
                 BackgroundTransparency = 1,
-                ImageColor3 = TK.Accent,
+                ImageColor3 = TK.SubText,
                 AutoButtonColor = false,
-                ZIndex = 2,
+                ZIndex = 3,
             }, row)
             Library:ApplyIcon(gear, "settings")
 
@@ -1771,7 +1767,7 @@ local function BuildElements(holder, reg)
             repositionInline()
 
             Connect(gear.MouseEnter, function() Tween(gear, 0.12, { ImageColor3 = T.Text }) end)
-            Connect(gear.MouseLeave, function() Tween(gear, 0.12, { ImageColor3 = T.Accent }) end)
+            Connect(gear.MouseLeave, function() Tween(gear, 0.12, { ImageColor3 = T.SubText }) end)
 
             Connect(gear.MouseButton1Click, function()
                 if Library._activeConfigPanelOwner == gear then
@@ -2567,28 +2563,35 @@ openConfigPanel = function(gear, builderFn, title)
         }, parent)
     end
 
-    local panelW = 240
+    local panelW = 260
     local panel = New("Frame", {
         Size = UDim2.fromOffset(panelW, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = TK.Panel,
+        BackgroundColor3 = TK.Group,
+        BackgroundTransparency = TK.GroupTransparency,
         Active = true,
         ZIndex = 250,
         ClipsDescendants = true,
     }, pickerGui)
-    Corner(panel, 12)
-    Stroke(panel, T.Stroke, 0.3)
+    Corner(panel, 14)
+    Stroke(panel, nil, 0.5)
 
     local topOffset = 8
     if title and title ~= "" then
-        local titleLbl = Label(panel, tostring(title), 14, "Text", T.FontTitle)
-        titleLbl.Position = UDim2.fromOffset(12, 10)
-        titleLbl.Size = UDim2.new(1, -24, 0, 18)
-        titleLbl.ZIndex = 251
+        local header = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundTransparency = 1,
+            ZIndex = 251,
+        }, panel)
+
+        local titleLbl = Label(header, tostring(title), 14, "Text", T.FontTitle)
+        titleLbl.Position = UDim2.fromOffset(12, 0)
+        titleLbl.Size = UDim2.new(1, -24, 1, 0)
+        titleLbl.ZIndex = 252
 
         New("Frame", {
-            Position = UDim2.fromOffset(0, 34),
-            Size = UDim2.new(1, 0, 0, 1),
+            Position = UDim2.fromOffset(10, 35),
+            Size = UDim2.new(1, -20, 0, 1),
             BackgroundColor3 = TK.Stroke,
             BackgroundTransparency = TK.DividerTransparency,
             ZIndex = 251,
@@ -2604,11 +2607,11 @@ openConfigPanel = function(gear, builderFn, title)
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollBarThickness = 3,
-        ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+        ScrollBarImageColor3 = T.Stroke,
         ZIndex = 251,
     }, panel)
-    List(scroller, 8)
-    Pad(scroller, 10, (title and title ~= "") and 2 or 10, 10, 10)
+    List(scroller, 6)
+    Pad(scroller, 10, (title and title ~= "") and 4 or 10, 10, 10)
 
     local function reg(idx, obj)
         if idx then
@@ -2622,6 +2625,9 @@ openConfigPanel = function(gear, builderFn, title)
         pcall(builderFn, api)
     end
 
+    panel.BackgroundTransparency = 1
+    Tween(panel, 0.18, { BackgroundTransparency = themeValue("GroupTransparency") or 0.7 })
+
     task.defer(function()
         if not panel or not panel.Parent then return end
         local gpos = gear.AbsolutePosition
@@ -2629,11 +2635,12 @@ openConfigPanel = function(gear, builderFn, title)
         local panelH = panel.AbsoluteSize.Y
         local viewport = workspace.CurrentCamera.ViewportSize
         local x = gpos.X + gsize.X - panelW
-        local y = gpos.Y + gsize.Y + 6
+        local y = gpos.Y + gsize.Y + 8
         if y + panelH > viewport.Y then
-            y = gpos.Y - panelH - 6
+            y = gpos.Y - panelH - 8
         end
         if x < 4 then x = 4 end
+        if x + panelW > viewport.X - 4 then x = viewport.X - panelW - 4 end
         panel.Position = UDim2.fromOffset(x, y)
     end)
 
