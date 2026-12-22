@@ -1109,46 +1109,50 @@ function Library:AddOverlay(o)
         }, parent)
     end
 
-    local obj = { Type = "Overlay", Value = tostring(o.Text or "") }
-    attachCallbacks(obj)
-
     local positionKey = o.PositionKey or o.Name or "Overlay"
+    local obj = {
+        Type = "Overlay",
+        Value = tostring(o.Text or o.Default or ""),
+        Name = positionKey,
+    }
+    attachCallbacks(obj)
 
     local frame = New("Frame", {
         Name = o.Name or "Overlay",
         AnchorPoint = o.AnchorPoint or Vector2.new(1, 0),
         Position = o.Position or UDim2.new(1, -16, 0, 16),
-        Size = UDim2.fromOffset(0, 34),
+        Size = UDim2.fromOffset(0, 28),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundColor3 = TK.Group,
         BackgroundTransparency = TK.GroupTransparency,
         Active = true,
+        ClipsDescendants = true,
     }, gui)
 
-    function obj:SavePosition()
-        saveOverlayPosition(positionKey, frame)
-    end
-
-    function obj:LoadPosition()
-        return loadOverlayPosition(positionKey, frame)
-    end
-    Corner(frame, 12)
-    Stroke(frame, T.Stroke, 0.5)
+    Corner(frame, 6)
+    local stroke = New("UIStroke", {
+        Color = TK.Stroke,
+        Transparency = 0.25,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1.5,
+    }, frame)
+    bindTheme(stroke, "Color", "Stroke")
 
     local content = New("Frame", {
         Size = UDim2.new(0, 0, 1, 0),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
     }, frame)
-    Pad(content, 12, 0, 12, 0)
-    local layout = List(content, 8, Enum.FillDirection.Horizontal)
+    Pad(content, 10, 0, 10, 0)
+    local layout = List(content, 6, Enum.FillDirection.Horizontal)
     layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
     local iconImg = nil
     if o.Icon then
         iconImg = New("ImageLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(16, 16),
+            Size = UDim2.fromOffset(14, 14),
             ImageColor3 = TK.Text,
             LayoutOrder = 1,
         }, content)
@@ -1169,6 +1173,44 @@ function Library:AddOverlay(o)
     obj.Content = content
     obj.Label = label
     obj.Container = frame
+    obj.PositionKey = positionKey
+
+    function obj:GetPositionData()
+        local pos = frame.Position
+        local anchor = frame.AnchorPoint
+        return {
+            xs = pos.X.Scale, xo = pos.X.Offset,
+            ys = pos.Y.Scale, yo = pos.Y.Offset,
+            ax = anchor.X, ay = anchor.Y,
+        }
+    end
+
+    function obj:SetPositionData(data)
+        if type(data) ~= "table" then return end
+        local xs, xo = tonumber(data.xs), tonumber(data.xo)
+        local ys, yo = tonumber(data.ys), tonumber(data.yo)
+        if xs == nil or xo == nil or ys == nil or yo == nil then return end
+        frame.AnchorPoint = Vector2.new(tonumber(data.ax) or frame.AnchorPoint.X, tonumber(data.ay) or frame.AnchorPoint.Y)
+        frame.Position = UDim2.new(xs, xo, ys, yo)
+    end
+
+    function obj:SavePosition()
+        saveOverlayPosition(positionKey, frame)
+    end
+
+    function obj:LoadPosition()
+        return loadOverlayPosition(positionKey, frame)
+    end
+
+    function obj:SetValue(v, silent)
+        if type(v) == "table" and (v.xs or v.xo) then
+            self:SetPositionData(v)
+            if not silent then emit(self, o, v) end
+            return
+        end
+        self:SetText(v)
+        if not silent then emit(self, o, self.Value) end
+    end
 
     function obj:SetText(text)
         text = tostring(text or "")
@@ -1183,7 +1225,7 @@ function Library:AddOverlay(o)
         if not iconImg then
             iconImg = New("ImageLabel", {
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(16, 16),
+                Size = UDim2.fromOffset(14, 14),
                 ImageColor3 = TK.Text,
                 LayoutOrder = 1,
             }, content)
@@ -1195,7 +1237,7 @@ function Library:AddOverlay(o)
     end
 
     function obj:SetVisible(state)
-        frame.Visible = state
+        frame.Visible = not not state
     end
 
     function obj:Destroy()
@@ -1222,12 +1264,27 @@ function Library:AddOverlay(o)
     end)
     Connect(UIS.InputEnded, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
+            if dragging then
+                dragging = false
+                obj:SavePosition()
+                if positionKey then
+                    Library.Flags[positionKey] = obj:GetPositionData()
+                end
+            end
         end
     end)
 
     if o.Default then
         obj:SetText(o.Default)
+    end
+
+    task.defer(function()
+        obj:LoadPosition()
+    end)
+
+    if positionKey then
+        Library.Options[positionKey] = obj
+        Library.Flags[positionKey] = obj:GetPositionData()
     end
 
     return obj
@@ -1403,8 +1460,6 @@ local function attachTooltip(target, text)
     end)
 end
 
-local openConfigPanel, closeConfigPanel
-
 local function BuildElements(holder, reg)
     local api = {}
 
@@ -1536,35 +1591,23 @@ local function BuildElements(holder, reg)
                 if elem.type == "ColorPicker" then table.insert(sorted, elem) end
             end
 
-            local gearSize = 13
-            local gearGap = 4
-            local togglePad = 6
-            local toggleSize = 22
-            local rightEdge = 6
-
-            if obj._gear then
-                obj._gear.Size = UDim2.fromOffset(gearSize, gearSize)
-                obj._gear.AnchorPoint = Vector2.new(1, 0.5)
-                obj._gear.Position = UDim2.new(1, -rightEdge, 0.5, 0)
-                box.Position = UDim2.new(1, -(rightEdge + gearSize + gearGap), 0.5, 0)
-            else
-                box.Position = UDim2.new(1, -8, 0.5, 0)
-            end
-
-            local rightOffset
-            if obj._gear then
-                rightOffset = rightEdge + gearSize + gearGap + toggleSize + 6
-            else
-                rightOffset = 8 + toggleSize + 6
-            end
-
+            local rightOffset = 36
             for _, elem in ipairs(sorted) do
                 elem.instance.AnchorPoint = Vector2.new(1, 0.5)
                 elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
                 rightOffset = rightOffset + elem.width + 6
             end
 
-            l.Size = UDim2.new(1, -(rightOffset + 6), 1, 0)
+            local totalWidth = 0
+            for _, elem in ipairs(sorted) do
+                totalWidth = totalWidth + elem.width
+            end
+            local count = #sorted
+            local labelPad = 42
+            if count > 0 then
+                labelPad = 42 + totalWidth + 6 * (count - 1)
+            end
+            l.Size = UDim2.new(1, -labelPad, 1, 0)
         end
         obj._repositionInline = repositionInline
 
@@ -1762,37 +1805,6 @@ local function BuildElements(holder, reg)
             Library.Flags[cpName] = colorObj.Value
 
             return colorObj
-        end
-
-        function obj:EnableConfigure(builderFn, title)
-            if obj._gear then return obj end
-
-            local gear = New("ImageButton", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -6, 0.5, 0),
-                Size = UDim2.fromOffset(13, 13),
-                BackgroundTransparency = 1,
-                ImageColor3 = TK.SubText,
-                AutoButtonColor = false,
-                ZIndex = 3,
-            }, row)
-            Library:ApplyIcon(gear, "settings")
-
-            obj._gear = gear
-            repositionInline()
-
-            Connect(gear.MouseEnter, function() Tween(gear, 0.12, { ImageColor3 = T.Text }) end)
-            Connect(gear.MouseLeave, function() Tween(gear, 0.12, { ImageColor3 = T.SubText }) end)
-
-            Connect(gear.MouseButton1Click, function()
-                if Library._activeConfigPanelOwner == gear then
-                    closeConfigPanel()
-                else
-                    openConfigPanel(gear, builderFn, title or (o.Text or idx))
-                end
-            end)
-
-            return obj
         end
 
         obj.Container = row
@@ -2562,128 +2574,6 @@ local function BuildElements(holder, reg)
     return api
 end
 
-openConfigPanel = function(gear, builderFn, title)
-    closeConfigPanel()
-    Library._activeConfigPanelOwner = gear
-
-    local parent = GuiParent()
-    local pickerGui = parent:FindFirstChild("UILibPickerOverlay")
-    if not pickerGui then
-        pickerGui = New("ScreenGui", {
-            Name = "UILibPickerOverlay",
-            ResetOnSpawn = false,
-            DisplayOrder = 250,
-            IgnoreGuiInset = true,
-            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        }, parent)
-    end
-
-    local panelW = 260
-    local panel = New("Frame", {
-        Size = UDim2.fromOffset(panelW, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = TK.Group,
-        BackgroundTransparency = TK.GroupTransparency,
-        Active = true,
-        ZIndex = 250,
-        ClipsDescendants = true,
-    }, pickerGui)
-    Corner(panel, 14)
-    Stroke(panel, nil, 0.5)
-
-    local topOffset = 8
-    if title and title ~= "" then
-        local header = New("Frame", {
-            Size = UDim2.new(1, 0, 0, 36),
-            BackgroundTransparency = 1,
-            ZIndex = 251,
-        }, panel)
-
-        local titleLbl = Label(header, tostring(title), 14, "Text", T.FontTitle)
-        titleLbl.Position = UDim2.fromOffset(12, 0)
-        titleLbl.Size = UDim2.new(1, -24, 1, 0)
-        titleLbl.ZIndex = 252
-
-        New("Frame", {
-            Position = UDim2.fromOffset(10, 35),
-            Size = UDim2.new(1, -20, 0, 1),
-            BackgroundColor3 = TK.Stroke,
-            BackgroundTransparency = TK.DividerTransparency,
-            ZIndex = 251,
-        }, panel)
-        topOffset = 40
-    end
-
-    local scroller = New("ScrollingFrame", {
-        Position = UDim2.fromOffset(0, topOffset),
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = T.Stroke,
-        ZIndex = 251,
-    }, panel)
-    List(scroller, 6)
-    Pad(scroller, 10, (title and title ~= "") and 4 or 10, 10, 10)
-
-    local function reg(idx, obj)
-        if idx then
-            Library.Options[idx] = obj
-            Library.Flags[idx] = obj.Value
-        end
-    end
-
-    local api = BuildElements(scroller, reg)
-    if type(builderFn) == "function" then
-        pcall(builderFn, api)
-    end
-
-    panel.BackgroundTransparency = 1
-    Tween(panel, 0.18, { BackgroundTransparency = themeValue("GroupTransparency") or 0.7 })
-
-    task.defer(function()
-        if not panel or not panel.Parent then return end
-        local gpos = gear.AbsolutePosition
-        local gsize = gear.AbsoluteSize
-        local panelH = math.max(panel.AbsoluteSize.Y, 1)
-        local viewport = workspace.CurrentCamera.ViewportSize
-
-        local x = gpos.X + (gsize.X * 0.5) - (panelW * 0.5)
-        local y = gpos.Y + gsize.Y + 6
-
-        if y + panelH > viewport.Y - 4 then
-            y = gpos.Y - panelH - 6
-        end
-        if y < 4 then y = 4 end
-        if x < 4 then x = 4 end
-        if x + panelW > viewport.X - 4 then x = viewport.X - panelW - 4 end
-
-        panel.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
-    end)
-
-    Library._activeConfigPanel = panel
-end
-
-closeConfigPanel = function()
-    if Library._activeConfigPanel then
-        pcall(function() Library._activeConfigPanel:Destroy() end)
-        Library._activeConfigPanel = nil
-    end
-    Library._activeConfigPanelOwner = nil
-end
-
-if not Library._configPanelCloser then
-    Library._configPanelCloser = UIS.InputBegan:Connect(function(input)
-        if not Library._activeConfigPanel then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        if InRect(Library._activeConfigPanel, input.Position) then return end
-        if Library._activeConfigPanelOwner and InRect(Library._activeConfigPanelOwner, input.Position) then return end
-        closeConfigPanel()
-    end)
-end
-
 function Library:AddWindow(cfg)
     cfg = cfg or {}
     local toggleKey = cfg.ToggleKey or Enum.KeyCode.RightShift
@@ -3148,7 +3038,7 @@ function Library:AddWindow(cfg)
     local content = New("Frame", {
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(14, 14),
-        Size = UDim2.new(1, -28, 1, -34),
+        Size = UDim2.new(1, -28, 1, -52),
     }, main)
 
     local contentBg = New("Frame", {
@@ -3305,7 +3195,7 @@ function Library:AddWindow(cfg)
 
     New("Frame", {
         Name = "FooterDivider",
-        Position = UDim2.new(0, 14, 1, -24),
+        Position = UDim2.new(0, 14, 1, -32),
         Size = UDim2.new(1, -28, 0, 1),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
@@ -3313,8 +3203,8 @@ function Library:AddWindow(cfg)
 
     local footer = New("Frame", {
         Name = "Footer",
-        Position = UDim2.new(0, 14, 1, -22),
-        Size = UDim2.new(1, -28, 0, 16),
+        Position = UDim2.new(0, 14, 1, -30),
+        Size = UDim2.new(1, -28, 0, 20),
         BackgroundTransparency = 1,
     }, main)
     Win.Footer = footer
@@ -3965,6 +3855,12 @@ local function serializeValue(opt)
         if opt._getState then
             local ok, val = pcall(opt._getState)
             if ok then return val end
+        end
+        return nil
+    elseif t == "Overlay" then
+        if type(opt.GetPositionData) == "function" then
+            local ok, data = pcall(opt.GetPositionData, opt)
+            if ok and type(data) == "table" then return data end
         end
         return nil
     end
