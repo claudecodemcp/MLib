@@ -1536,11 +1536,26 @@ local function BuildElements(holder, reg)
                 if elem.type == "ColorPicker" then table.insert(sorted, elem) end
             end
 
-            local rightOffset = 8 + 22 + 6
+            local gearSize = 13
+            local gearGap = 4
+            local togglePad = 6
+            local toggleSize = 22
+            local rightEdge = 6
+
             if obj._gear then
+                obj._gear.Size = UDim2.fromOffset(gearSize, gearSize)
                 obj._gear.AnchorPoint = Vector2.new(1, 0.5)
-                obj._gear.Position = UDim2.new(1, -rightOffset, 0.5, 0)
-                rightOffset = rightOffset + 16 + 6
+                obj._gear.Position = UDim2.new(1, -rightEdge, 0.5, 0)
+                box.Position = UDim2.new(1, -(rightEdge + gearSize + gearGap), 0.5, 0)
+            else
+                box.Position = UDim2.new(1, -8, 0.5, 0)
+            end
+
+            local rightOffset
+            if obj._gear then
+                rightOffset = rightEdge + gearSize + gearGap + toggleSize + 6
+            else
+                rightOffset = 8 + toggleSize + 6
             end
 
             for _, elem in ipairs(sorted) do
@@ -1754,8 +1769,8 @@ local function BuildElements(holder, reg)
 
             local gear = New("ImageButton", {
                 AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -36, 0.5, 0),
-                Size = UDim2.fromOffset(16, 16),
+                Position = UDim2.new(1, -6, 0.5, 0),
+                Size = UDim2.fromOffset(13, 13),
                 BackgroundTransparency = 1,
                 ImageColor3 = TK.SubText,
                 AutoButtonColor = false,
@@ -2632,16 +2647,20 @@ openConfigPanel = function(gear, builderFn, title)
         if not panel or not panel.Parent then return end
         local gpos = gear.AbsolutePosition
         local gsize = gear.AbsoluteSize
-        local panelH = panel.AbsoluteSize.Y
+        local panelH = math.max(panel.AbsoluteSize.Y, 1)
         local viewport = workspace.CurrentCamera.ViewportSize
-        local x = gpos.X + gsize.X - panelW
-        local y = gpos.Y + gsize.Y + 8
-        if y + panelH > viewport.Y then
-            y = gpos.Y - panelH - 8
+
+        local x = gpos.X + (gsize.X * 0.5) - (panelW * 0.5)
+        local y = gpos.Y + gsize.Y + 6
+
+        if y + panelH > viewport.Y - 4 then
+            y = gpos.Y - panelH - 6
         end
+        if y < 4 then y = 4 end
         if x < 4 then x = 4 end
         if x + panelW > viewport.X - 4 then x = viewport.X - panelW - 4 end
-        panel.Position = UDim2.fromOffset(x, y)
+
+        panel.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
     end)
 
     Library._activeConfigPanel = panel
