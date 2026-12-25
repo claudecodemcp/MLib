@@ -59,9 +59,38 @@ Library.Themes = {
         FallingEmojis = false,
         SantaHat = false,
         GlassShine = false,
-        Font = Enum.Font.Gotham,
-        FontTitle = Enum.Font.Gotham,
+        Font = Enum.Font.FredokaOne,
+        FontTitle = Enum.Font.FredokaOne,
     },
+    ["Liquid Glass"] = {
+        Bg = Color3.fromRGB(18, 24, 38),
+        Panel = Color3.fromRGB(22, 30, 48),
+        Group = Color3.fromRGB(28, 38, 58),
+        Element = Color3.fromRGB(38, 50, 75),
+        Stroke = Color3.fromRGB(190, 215, 255),
+        Text = Color3.fromRGB(255, 255, 255),
+        SubText = Color3.fromRGB(165, 188, 220),
+        Accent = Color3.fromRGB(145, 205, 255),
+        Hover = Color3.fromRGB(55, 72, 105),
+        Transparency = 0.82,
+        BgTransparency = 0.82,
+        GroupTransparency = 0.78,
+        ElementTransparency = 0.78,
+        StrokeTransparency = 0.45,
+        DividerTransparency = 0.55,
+        FallingEmojis = false,
+        SantaHat = false,
+        GlassShine = true,
+        Font = Enum.Font.FredokaOne,
+        FontTitle = Enum.Font.FredokaOne,
+        BackgroundGradient = {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(110, 150, 210)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(35, 50, 80)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(95, 70, 165)),
+            }),
+            Rotation = 135,
+        },
     },
 }
 
@@ -137,7 +166,7 @@ end
 
 local function Tween(obj, time, props, style, direction)
     local info = TweenInfo.new(
-        time or 0.25,
+        time or 0.18,
         style or Enum.EasingStyle.Quint,
         direction or Enum.EasingDirection.Out
     )
@@ -159,7 +188,7 @@ local function Label(parent, text, size, color, font)
         TextSize = size or 14,
         TextColor3 = (type(color) == "string" and TK[color]) or color or TK.Text,
         TextTransparency = Library.TextTransparency or 0,
-        Font = font or T.Font or Enum.Font.Gotham,
+        Font = font or T.Font or Enum.Font.FredokaOne,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         RichText = true,
@@ -287,33 +316,6 @@ function Library:SetThemeColor(key, value)
 end
 
 Library:SetTheme("Default")
-
-Library.BlacklistedKeybindKeys = {
-    Enum.KeyCode.Unknown,
-    Enum.KeyCode.W,
-    Enum.KeyCode.A,
-    Enum.KeyCode.S,
-    Enum.KeyCode.D,
-    Enum.KeyCode.Up,
-    Enum.KeyCode.Left,
-    Enum.KeyCode.Down,
-    Enum.KeyCode.Right,
-    Enum.KeyCode.Slash,
-    Enum.KeyCode.Backspace,
-    Enum.KeyCode.Space,
-    Enum.KeyCode.Return,
-    Enum.KeyCode.Tab,
-    Enum.KeyCode.Escape,
-}
-
-local function isBlacklistedKey(key)
-    if typeof(key) ~= "EnumItem" then return true end
-    for _, k in ipairs(Library.BlacklistedKeybindKeys) do
-        if k == key then return true end
-    end
-    return false
-end
-
 
 Library:OnTheme(function()
     if Library._activePicker then
@@ -1008,7 +1010,7 @@ function Library:Notify(text, duration)
 
     local title = Label(textCol, titleText, 14, "Text")
     title.Size = UDim2.new(1, 0, 0, 16)
-    title.Font = T.FontTitle or Enum.Font.Gotham
+    title.Font = T.FontTitle or Enum.Font.FredokaOne
 
     local body = Label(textCol, bodyText, 13, "SubText")
     body.Size = UDim2.new(1, 0, 0, 0)
@@ -1495,7 +1497,7 @@ local function BuildElements(holder, reg)
 
     function api:AddDivider()
         local line = New("Frame", {
-            Size = UDim2.new(1, 0, 0, 2),
+            Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TK.Stroke,
             BackgroundTransparency = TK.DividerTransparency,
         }, holder)
@@ -1513,7 +1515,7 @@ local function BuildElements(holder, reg)
 
         local b = New("TextButton", {
             Text = text,
-            Font = T.Font or Enum.Font.Gotham,
+            Font = T.Font or Enum.Font.FredokaOne,
             TextSize = 14,
             TextColor3 = TK.Text,
             TextTransparency = Library.TextTransparency or 0,
@@ -1554,32 +1556,11 @@ local function BuildElements(holder, reg)
 
         local l = Label(row, o.Text or idx, 14, "Text")
         l.Position = UDim2.fromOffset(6, 0)
-        l.Size = UDim2.new(1, -70, 1, 0)
-
-        local gearBtn = New("TextButton", {
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -4, 0.5, 0),
-            Size = UDim2.fromOffset(20, 20),
-            BackgroundColor3 = TK.Element,
-            BackgroundTransparency = 1,
-            Text = "",
-            AutoButtonColor = false,
-            ZIndex = 3,
-        }, row)
-        local gearImg = New("ImageLabel", {
-            BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(14, 14),
-            ImageColor3 = TK.SubText,
-            ImageTransparency = 0.15,
-        }, gearBtn)
-        Library:ApplyIcon(gearImg, "settings")
-        gearBtn.Visible = false
+        l.Size = UDim2.new(1, -42, 1, 0)
 
         local box = New("Frame", {
             AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -28, 0.5, 0),
+            Position = UDim2.new(1, -8, 0.5, 0),
             Size = UDim2.fromOffset(22, 22),
             BackgroundColor3 = TK.Element,
             BackgroundTransparency = TK.ElementTransparency,
@@ -1601,113 +1582,6 @@ local function BuildElements(holder, reg)
             attachTooltip(box, o.Tooltip)
         end
 
-        local configPanel = nil
-        local configOpen = false
-        local function closeConfigPanel()
-            if configPanel and configPanel.Parent then
-                Tween(configPanel, 0.18, { BackgroundTransparency = 1 })
-                task.delay(0.18, function()
-                    if configPanel then pcall(function() configPanel:Destroy() end) end
-                    configPanel = nil
-                end)
-            end
-            configOpen = false
-        end
-
-        local function openConfigPanel()
-            if configOpen then
-                closeConfigPanel()
-                return
-            end
-            Library:CloseActivePicker()
-            local parentGui = GuiParent()
-            local overlay = parentGui:FindFirstChild("UILibPopouts")
-            if not overlay then
-                overlay = New("ScreenGui", {
-                    Name = "UILibPopouts",
-                    ResetOnSpawn = false,
-                    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-                    DisplayOrder = 100,
-                }, parentGui)
-            end
-
-            local abs = gearBtn.AbsolutePosition
-            local asz = gearBtn.AbsoluteSize
-            local panel = New("Frame", {
-                Name = "ToggleConfig",
-                Position = UDim2.fromOffset(abs.X + asz.X - 160, abs.Y + asz.Y + 6),
-                Size = UDim2.fromOffset(160, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = TK.Panel,
-                BackgroundTransparency = T.BgTransparency or 0.2,
-                ZIndex = 200,
-            }, overlay)
-            Corner(panel, 12)
-            Stroke(panel, T.Stroke, 0.35)
-            Pad(panel, 10, 10, 10, 10)
-            List(panel, 8)
-
-            local title = Label(panel, "Configure", 13, "Text")
-            title.Size = UDim2.new(1, 0, 0, 16)
-
-            local modeRow = New("Frame", {
-                Size = UDim2.new(1, 0, 0, 28),
-                BackgroundTransparency = 1,
-            }, panel)
-            local modeLbl = Label(modeRow, "Key Mode", 12, "SubText")
-            modeLbl.Size = UDim2.new(0.45, 0, 1, 0)
-
-            local modeBtn = New("TextButton", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, 0, 0.5, 0),
-                Size = UDim2.fromOffset(72, 24),
-                BackgroundColor3 = TK.Element,
-                BackgroundTransparency = TK.ElementTransparency,
-                Text = tostring(obj._keyMode or "Toggle"),
-                TextSize = 12,
-                TextColor3 = TK.Text,
-                Font = T.Font,
-                AutoButtonColor = false,
-            }, modeRow)
-            Corner(modeBtn, 8)
-            Stroke(modeBtn, T.Stroke, 0.5)
-
-            Connect(modeBtn.MouseButton1Click, function()
-                local nextMode = (obj._keyMode == "Hold") and "Toggle" or "Hold"
-                obj._keyMode = nextMode
-                modeBtn.Text = nextMode
-                if obj._keybindObj then
-                    obj._keybindObj.Mode = nextMode
-                end
-            end)
-
-            configPanel = panel
-            configOpen = true
-            panel.BackgroundTransparency = 1
-            Tween(panel, 0.2, { BackgroundTransparency = T.BgTransparency or 0.2 })
-
-            Connect(UIS.InputBegan, function(input)
-                if not configOpen then return end
-                if input.UserInputType == Enum.UserInputType.MouseButton1
-                    or input.UserInputType == Enum.UserInputType.Touch then
-                    local mp = UIS:GetMouseLocation()
-                    if not InRect(panel, mp) and not InRect(gearBtn, mp) then
-                        closeConfigPanel()
-                    end
-                end
-            end)
-        end
-
-        Connect(gearBtn.MouseButton1Click, function()
-            openConfigPanel()
-        end)
-        Connect(gearBtn.MouseEnter, function()
-            Tween(gearImg, 0.15, { ImageColor3 = T.Text, ImageTransparency = 0 })
-        end)
-        Connect(gearBtn.MouseLeave, function()
-            Tween(gearImg, 0.15, { ImageColor3 = T.SubText, ImageTransparency = 0.15 })
-        end)
-
         local function repositionInline()
             local sorted = {}
             for _, elem in ipairs(obj._inlineElements) do
@@ -1717,24 +1591,21 @@ local function BuildElements(holder, reg)
                 if elem.type == "ColorPicker" then table.insert(sorted, elem) end
             end
 
-            local gearSpace = gearBtn.Visible and 24 or 0
-            local rightOffset = 28 + gearSpace
+            local rightOffset = 36
             for _, elem in ipairs(sorted) do
                 elem.instance.AnchorPoint = Vector2.new(1, 0.5)
                 elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
                 rightOffset = rightOffset + elem.width + 6
             end
 
-            box.Position = UDim2.new(1, -(6 + gearSpace), 0.5, 0)
-
             local totalWidth = 0
             for _, elem in ipairs(sorted) do
                 totalWidth = totalWidth + elem.width
             end
             local count = #sorted
-            local labelPad = 42 + gearSpace
+            local labelPad = 42
             if count > 0 then
-                labelPad = 42 + gearSpace + totalWidth + 6 * (count - 1)
+                labelPad = 42 + totalWidth + 6 * (count - 1)
             end
             l.Size = UDim2.new(1, -labelPad, 1, 0)
         end
@@ -1744,11 +1615,11 @@ local function BuildElements(holder, reg)
             obj.Value = not not v
             Library.Flags[idx] = obj.Value
             if obj.Value then
-                Tween(box, 0.2, { BackgroundColor3 = T.Hover })
-                Tween(check, 0.2, { ImageTransparency = 0 })
+                Tween(box, 0.15, { BackgroundColor3 = T.Hover })
+                Tween(check, 0.15, { ImageTransparency = 0 })
             else
-                Tween(box, 0.2, { BackgroundColor3 = T.Element })
-                Tween(check, 0.2, { ImageTransparency = 1 })
+                Tween(box, 0.15, { BackgroundColor3 = T.Element })
+                Tween(check, 0.15, { ImageTransparency = 1 })
             end
             if not silent then emit(obj, o, obj.Value) end
         end
@@ -1861,10 +1732,6 @@ local function BuildElements(holder, reg)
                         return
                     end
                     if gameProcessed then return end
-                    if isBlacklistedKey(input.KeyCode) then
-                        stopListening(true)
-                        return
-                    end
                     stopListening(false)
                     kbObj:SetValue(input.KeyCode)
                     return
@@ -1873,37 +1740,13 @@ local function BuildElements(holder, reg)
                 if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
                 if boundKey == Enum.KeyCode.Unknown then return end
                 if input.KeyCode == boundKey then
-                    local mode = obj._keyMode or "Toggle"
-                    if mode == "Hold" then
-                        if kbOpts.SyncToggleState then
-                            obj:SetValue(true)
-                        end
-                    else
-                        if kbOpts.SyncToggleState then
-                            obj:SetValue(not obj.Value)
-                        end
+                    if kbOpts.SyncToggleState then
+                        obj:SetValue(not obj.Value)
                     end
                     if type(kbOpts.OnPressed) == "function" then safeCall(kbOpts.OnPressed) end
                     emit(kbObj, kbOpts, boundKey)
                 end
             end)
-
-            Connect(UIS.InputEnded, function(input)
-                if Library._listening then return end
-                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-                if boundKey == Enum.KeyCode.Unknown then return end
-                if input.KeyCode == boundKey and (obj._keyMode or "Toggle") == "Hold" then
-                    if kbOpts.SyncToggleState then
-                        obj:SetValue(false)
-                    end
-                end
-            end)
-
-            kbObj.Mode = kbOpts.Mode or "Toggle"
-            obj._keyMode = kbObj.Mode
-            obj._keybindObj = kbObj
-            gearBtn.Visible = true
-            repositionInline()
 
             Library.Options[kbName] = kbObj
             Library.Flags[kbName] = boundKey
@@ -2634,10 +2477,6 @@ local function BuildElements(holder, reg)
                 return
             end
             if gameProcessed then return end
-            if isBlacklistedKey(input.KeyCode) then
-                stopListening(true)
-                return
-            end
             stopListening(false)
             obj:SetValue(input.KeyCode)
         end)
@@ -2934,7 +2773,7 @@ function Library:AddWindow(cfg)
         end
     end
 
-    local titleTxt = Label(titlePill, Win.Title, 16, T.Text, T.FontTitle or Enum.Font.Gotham)
+    local titleTxt = Label(titlePill, Win.Title, 16, T.Text, T.FontTitle or Enum.Font.FredokaOne)
     titleTxt.Size = UDim2.fromOffset(0, 18)
     titleTxt.AutomaticSize = Enum.AutomaticSize.X
     titleTxt.TextXAlignment = Enum.TextXAlignment.Left
@@ -3058,7 +2897,7 @@ function Library:AddWindow(cfg)
         Size = UDim2.fromOffset(25, 25),
         ImageColor3 = T.Text,
     }, bellBlock)
-    Library:ApplyIcon(bellImg, "bell-ring")
+    Library:ApplyIcon(bellImg, "bell")
 
     local closeBtn = New("TextButton", {
         Size = UDim2.fromOffset(42, 42),
@@ -3614,7 +3453,7 @@ function Library:AddWindow(cfg)
                 end
             end
 
-            local titleLabel = Label(pill, title, 15, "Text", T.FontTitle or Enum.Font.Gotham)
+            local titleLabel = Label(pill, title, 15, "Text", T.FontTitle or Enum.Font.FredokaOne)
             titleLabel.Position = UDim2.fromOffset(iconOffset, 0)
             titleLabel.Size = UDim2.new(1, -iconOffset - 62, 1, 0)
 
@@ -4244,66 +4083,6 @@ function SaveManager:BuildConfigSection(tab, side)
 
     group:AddButton("Remove AutoLoad", function()
         self:RemoveAutoload()
-    end)
-
-    group:AddDivider()
-
-    group:AddButton("Export JSON", function()
-        local data = {}
-        for idx, opt in pairs(Library.Options) do
-            if not self.IgnoreList[idx] and opt.Type then
-                local ok, value = pcall(serializeValue, opt)
-                if ok and value ~= nil then data[idx] = value end
-            end
-        end
-        local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
-        if not ok or not encoded then
-            Library:Notify("Failed to encode JSON")
-            return
-        end
-        if setclipboard then
-            pcall(setclipboard, encoded)
-            Library:Notify("JSON copied to clipboard")
-        else
-            Library:Notify("setclipboard not available")
-        end
-    end)
-
-    local importInput = group:AddInput("ConfigImportJSON", {
-        Text = "Import JSON",
-        Placeholder = "paste JSON here",
-        Default = "",
-        Finished = true,
-    })
-    if self.Ignore then self:Ignore("ConfigImportJSON") end
-
-    group:AddButton("Import JSON", function()
-        local raw = importInput and importInput.Value or ""
-        if type(raw) ~= "string" or raw == "" then
-            Library:Notify("Paste JSON first")
-            return
-        end
-        local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
-        if not ok or type(data) ~= "table" then
-            Library:Notify("Invalid JSON")
-            return
-        end
-        for idx, value in pairs(data) do
-            local opt = Library.Options[idx]
-            if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
-                pcall(function()
-                    if opt.Type == "Keybind" and type(value) == "string" then
-                        opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
-                    elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
-                        opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
-                    else
-                        opt:SetValue(value)
-                    end
-                end)
-            end
-        end
-        if importInput and importInput.SetValue then importInput:SetValue("") end
-        Library:Notify("JSON imported")
     end)
 
     self:Refresh()
