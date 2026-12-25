@@ -1,0 +1,4367 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+
+local Library = {
+    _version = "1.2.0",
+    Flags = {},
+    Options = {},
+    Windows = {},
+    Connections = {},
+    Notifications = {},
+    _dropdowns = {},
+    _listening = false,
+    _listeningStart = nil,
+    _notifViewer = nil,
+    _activePicker = nil,
+    _activePickerOwner = nil,
+    _pickerGuard = 0,
+    _themePickerList = {},
+    _themed = {},
+    _themeHooks = {},
+    _themeName = "Default",
+    IconCache = {},
+    _userCache = {},
+    _userFetching = {},
+    Theme = {},
+    Themes = {},
+    ConfigFolder = "UILib/configs",
+    TextTransparency = 0,
+    BackgroundTransparency = 0.6,
+    ElementTransparency = 0.6,
+    _cursorEnabled = nil,
+    _cursorToggle = nil,
+    _cursorDraw = nil,
+    _cursorConn = nil,
+    _cursorOriginalMouseIcon = nil,
+    _unloaded = false,
+}
+
+Library.Themes = {
+    Default = {
+        Bg = Color3.fromRGB(18, 18, 18),
+        Panel = Color3.fromRGB(24, 24, 24),
+        Group = Color3.fromRGB(38, 38, 38),
+        Element = Color3.fromRGB(52, 52, 52),
+        Stroke = Color3.fromRGB(95, 95, 95),
+        Text = Color3.fromRGB(255, 255, 255),
+        SubText = Color3.fromRGB(175, 175, 175),
+        Accent = Color3.fromRGB(245, 245, 245),
+        Hover = Color3.fromRGB(72, 72, 72),
+        Transparency = 0.6,
+        BgTransparency = 0.6,
+        GroupTransparency = 0.7,
+        ElementTransparency = 0.55,
+        StrokeTransparency = 0.6,
+        DividerTransparency = 0.35,
+        FallingEmojis = false,
+        SantaHat = false,
+        GlassShine = false,
+        Font = Enum.Font.Gotham,
+        FontTitle = Enum.Font.Gotham,
+    },
+    },
+}
+
+local T = Library.Theme
+
+local TK = setmetatable({}, {
+    __index = function(_, key) return { __tk = key } end,
+})
+
+local function themeValue(key)
+    if Library._imageBg and (key == "BgTransparency" or key == "ElementTransparency" or key == "GroupTransparency") then
+        return 0.5
+    end
+    local v = T[key]
+    if v == nil then
+        if key == "DividerTransparency" then return T.StrokeTransparency or 0.5 end
+        if key == "GlassShine" then return false end
+    end
+    return v
+end
+
+local function bindTheme(obj, prop, key)
+    local entry = { obj = obj, prop = prop, key = key }
+    table.insert(Library._themed, entry)
+    obj.Destroying:Connect(function() entry.dead = true end)
+end
+
+local function New(class, props, parent)
+    local obj = Instance.new(class)
+    if obj:IsA("GuiObject") then obj.BorderSizePixel = 0 end
+    for k, v in pairs(props or {}) do
+        if type(v) == "table" and v.__tk then
+            obj[k] = themeValue(v.__tk)
+            bindTheme(obj, k, v.__tk)
+        else
+            obj[k] = v
+        end
+    end
+    if parent then obj.Parent = parent end
+    return obj
+end
+
+local function Corner(obj, radius)
+    return New("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, obj)
+end
+
+local function Stroke(obj, _, transparency)
+    return New("UIStroke", {
+        Color = TK.Stroke,
+        Transparency = transparency or T.StrokeTransparency or 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, obj)
+end
+
+local function Pad(obj, l, t, r, b)
+    return New("UIPadding", {
+        PaddingLeft = UDim.new(0, l or 0),
+        PaddingTop = UDim.new(0, t or 0),
+        PaddingRight = UDim.new(0, r or 0),
+        PaddingBottom = UDim.new(0, b or 0),
+    }, obj)
+end
+
+local function List(obj, padding, fill)
+    return New("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, padding or 0),
+        FillDirection = fill or Enum.FillDirection.Vertical,
+    }, obj)
+end
+
+local function Tween(obj, time, props, style, direction)
+    local info = TweenInfo.new(
+        time or 0.25,
+        style or Enum.EasingStyle.Quint,
+        direction or Enum.EasingDirection.Out
+    )
+    local tw = TweenService:Create(obj, info, props)
+    tw:Play()
+    return tw
+end
+
+local function Connect(signal, fn)
+    local c = signal:Connect(fn)
+    table.insert(Library.Connections, c)
+    return c
+end
+
+local function Label(parent, text, size, color, font)
+    return New("TextLabel", {
+        BackgroundTransparency = 1,
+        Text = text or "",
+        TextSize = size or 14,
+        TextColor3 = (type(color) == "string" and TK[color]) or color or TK.Text,
+        TextTransparency = Library.TextTransparency or 0,
+        Font = font or T.Font or Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        RichText = true,
+    }, parent)
+end
+
+local cloneref = cloneref or (syn and syn.protect_gui and nil) or nil
+
+local function safeClone(inst)
+    if cloneref then
+        local ok, result = pcall(cloneref, inst)
+        if ok and result then return result end
+    end
+    return inst
+end
+
+local function GuiParent()
+    local ok, ui = pcall(function() return gethui and gethui() end)
+    if ok and ui then return safeClone(ui) end
+    local ok2, coreGui = pcall(function() return game:GetService("CoreGui") end)
+    if ok2 and coreGui then return safeClone(coreGui) end
+    return safeClone(Players.LocalPlayer:WaitForChild("PlayerGui"))
+end
+
+function Library:OnTheme(fn)
+    if type(fn) == "function" then table.insert(self._themeHooks, fn) end
+end
+
+function Library:_ApplyGlassShine(win)
+    if not win.Main or not win.Main.Parent then return end
+    local theme = self.Theme
+    local shine = win.Main:FindFirstChild("GlassShine")
+    if theme.GlassShine then
+        if not shine then
+            shine = New("Frame", {
+                Name = "GlassShine",
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Color3.new(1, 1, 1),
+                BackgroundTransparency = 0,
+                ZIndex = 50,
+            }, win.Main)
+            Corner(shine, 18)
+            New("UIGradient", {
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 1),
+                    NumberSequenceKeypoint.new(0.4, 1),
+                    NumberSequenceKeypoint.new(0.5, 0.88),
+                    NumberSequenceKeypoint.new(0.6, 1),
+                    NumberSequenceKeypoint.new(1, 1),
+                }),
+                Rotation = 135,
+            }, shine)
+        end
+    elseif shine then
+        shine:Destroy()
+    end
+end
+
+function Library:_ApplyTheme()
+    local alive = {}
+    for _, entry in ipairs(self._themed) do
+        if not entry.dead then
+            pcall(function() entry.obj[entry.prop] = themeValue(entry.key) end)
+            table.insert(alive, entry)
+        end
+    end
+    self._themed = alive
+
+    for _, win in ipairs(self.Windows) do
+        if win.Main and win.Main.Parent then
+            pcall(function()
+                local theme = self.Theme
+                local existingGradient = win.Main:FindFirstChildOfClass("UIGradient")
+                if theme.BackgroundGradient then
+                    if existingGradient then
+                        existingGradient.Color = theme.BackgroundGradient.Color
+                        existingGradient.Rotation = theme.BackgroundGradient.Rotation or 0
+                    else
+                        New("UIGradient", theme.BackgroundGradient, win.Main)
+                    end
+                    win.Main.BackgroundColor3 = Color3.new(1, 1, 1)
+                else
+                    if existingGradient then existingGradient:Destroy() end
+                    win.Main.BackgroundColor3 = theme.Bg
+                end
+                if win.Visible then
+                    win.Main.BackgroundTransparency = self._imageBg and 0.5 or theme.Transparency
+                end
+                self:_ApplyGlassShine(win)
+            end)
+        end
+    end
+
+    for _, hook in ipairs(self._themeHooks) do
+        pcall(hook)
+    end
+end
+
+function Library:SetTheme(name)
+    local newTheme = self.Themes[name]
+    if not newTheme then return end
+
+    table.clear(self.Theme)
+    for k, v in pairs(newTheme) do
+        self.Theme[k] = v
+    end
+    self._themeName = name
+
+    self:_ApplyTheme()
+
+    for _, entry in ipairs(self._themePickerList or {}) do
+        if entry.picker and type(entry.picker.SetValue) == "function" then
+            pcall(function() entry.picker:SetValue(self.Theme[entry.key], true) end)
+        end
+    end
+    if self._themePreset and type(self._themePreset.SetValue) == "function" then
+        pcall(function() self._themePreset:SetValue(name, true) end)
+    end
+end
+
+function Library:SetThemeColor(key, value)
+    if self.Theme[key] == value then return end
+    self.Theme[key] = value
+    self:_ApplyTheme()
+end
+
+Library:SetTheme("Default")
+
+Library.BlacklistedKeybindKeys = {
+    Enum.KeyCode.Unknown,
+    Enum.KeyCode.W,
+    Enum.KeyCode.A,
+    Enum.KeyCode.S,
+    Enum.KeyCode.D,
+    Enum.KeyCode.Up,
+    Enum.KeyCode.Left,
+    Enum.KeyCode.Down,
+    Enum.KeyCode.Right,
+    Enum.KeyCode.Slash,
+    Enum.KeyCode.Backspace,
+    Enum.KeyCode.Space,
+    Enum.KeyCode.Return,
+    Enum.KeyCode.Tab,
+    Enum.KeyCode.Escape,
+}
+
+local function isBlacklistedKey(key)
+    if typeof(key) ~= "EnumItem" then return true end
+    for _, k in ipairs(Library.BlacklistedKeybindKeys) do
+        if k == key then return true end
+    end
+    return false
+end
+
+
+Library:OnTheme(function()
+    if Library._activePicker then
+        Library:CloseActivePicker()
+    end
+end)
+
+function Library:SetCustomCursor(enabled)
+    enabled = not not enabled
+    if enabled == self._cursorEnabled then return end
+    self._cursorEnabled = enabled
+
+    if self._cursorToggle and type(self._cursorToggle.SetValue) == "function" then
+        pcall(function() self._cursorToggle:SetValue(enabled, true) end)
+    end
+
+    if self._cursorConn then
+        pcall(function() self._cursorConn:Disconnect() end)
+        self._cursorConn = nil
+    end
+    if self._cursorDraw then
+        for _, d in pairs(self._cursorDraw) do
+            pcall(function() d:Remove() end)
+        end
+        self._cursorDraw = nil
+    end
+
+    if not enabled then
+        local restore = self._cursorOriginalMouseIcon
+        if restore == nil then restore = true end
+        pcall(function() UIS.MouseIconEnabled = restore end)
+        return
+    end
+
+    local okDot, dot = pcall(function() return Drawing.new("Circle") end)
+    local okRing, ring = pcall(function() return Drawing.new("Circle") end)
+    if not okDot or not okRing then
+        self._cursorEnabled = false
+        if self._cursorToggle and type(self._cursorToggle.SetValue) == "function" then
+            pcall(function() self._cursorToggle:SetValue(false, true) end)
+        end
+        return
+    end
+
+    if self._cursorOriginalMouseIcon == nil then
+        local ok, v = pcall(function() return UIS.MouseIconEnabled end)
+        if ok then self._cursorOriginalMouseIcon = v end
+    end
+
+    dot.Filled = true
+    dot.Color = Color3.new(1, 1, 1)
+    dot.Radius = 4
+    dot.NumSides = 24
+    dot.Thickness = 1
+    dot.Transparency = 1
+    dot.ZIndex = 9999
+    dot.Visible = false
+
+    ring.Filled = false
+    ring.Color = Color3.new(0, 0, 0)
+    ring.Radius = 4
+    ring.NumSides = 24
+    ring.Thickness = 1.5
+    ring.Transparency = 0.5
+    ring.ZIndex = 9998
+    ring.Visible = false
+
+    self._cursorDraw = { Dot = dot, Ring = ring }
+
+    local wasAny = false
+    self._cursorConn = RunService.RenderStepped:Connect(function()
+        local any = false
+        for _, w in ipairs(self.Windows) do
+            if w.Visible then any = true break end
+        end
+        dot.Visible = any
+        ring.Visible = any
+        if any then
+            pcall(function() UIS.MouseIconEnabled = false end)
+        elseif wasAny then
+            pcall(function()
+                local restore = self._cursorOriginalMouseIcon
+                if restore == nil then restore = true end
+                UIS.MouseIconEnabled = restore
+            end)
+        end
+        wasAny = any
+        if any then
+            local mp = UIS:GetMouseLocation()
+            dot.Position = mp
+            ring.Position = mp
+        end
+    end)
+end
+
+function Library:Unload()
+    if self._unloaded then return end
+    self._unloaded = true
+
+    for idx, opt in pairs(self.Options) do
+        pcall(function()
+            if opt.Type == "Toggle" and type(opt.SetValue) == "function" then
+                opt:SetValue(false, true)
+            elseif opt.Type == "Slider" and type(opt.SetValue) == "function" then
+                opt:SetValue(opt.Min or 0, true)
+            elseif opt.Type == "Keybind" and type(opt.SetValue) == "function" then
+                opt:SetValue(Enum.KeyCode.Unknown, true)
+            elseif opt.Type == "Input" and type(opt.SetValue) == "function" then
+                opt:SetValue("", true)
+            elseif opt.Type == "ColorPicker" and type(opt.SetValue) == "function" then
+                opt:SetValue(Color3.fromRGB(255, 255, 255), true)
+            end
+        end)
+    end
+
+    pcall(function() self:SetCustomCursor(false) end)
+
+    for _, conn in ipairs(self.Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(self.Connections)
+
+    if self._pickerCloser then
+        pcall(function() self._pickerCloser:Disconnect() end)
+        self._pickerCloser = nil
+    end
+    if self._dropdownListener then
+        pcall(function() self._dropdownListener:Disconnect() end)
+        self._dropdownListener = nil
+    end
+    if self._cursorConn then
+        pcall(function() self._cursorConn:Disconnect() end)
+        self._cursorConn = nil
+    end
+
+    pcall(function() self:CloseActivePicker() end)
+
+    local parent = GuiParent()
+    if parent then
+        for _, child in ipairs(parent:GetChildren()) do
+            local n = child.Name
+            if n == "UILib"
+                or n == "UILibNotifications"
+                or n == "UILibFloating"
+                or n == "UILibPickerOverlay"
+                or n == "UILibPopouts"
+                or n == "UILibTooltips" then
+                pcall(function() child:Destroy() end)
+            end
+        end
+    end
+
+    local Lighting = game:GetService("Lighting")
+    local blur = Lighting:FindFirstChild("UILibBlur")
+    if blur then pcall(function() blur:Destroy() end) end
+
+    table.clear(self.Windows)
+    table.clear(self._themed)
+    table.clear(self._themeHooks)
+    table.clear(self._themePickerList)
+    table.clear(self._activeToasts)
+    table.clear(self._dropdowns)
+    table.clear(self.Notifications)
+    table.clear(self.Options)
+    table.clear(self.Flags)
+    table.clear(self._userCache)
+    table.clear(self._userFetching)
+
+    self._themePreset = nil
+    self._cursorToggle = nil
+    self._cursorOriginalMouseIcon = nil
+    self._activePicker = nil
+    self._activePickerOwner = nil
+    self._notifViewer = nil
+    self._listening = false
+    self._listeningStart = nil
+end
+
+local function InRect(gui, pos)
+    local a = gui.AbsolutePosition
+    local s = gui.AbsoluteSize
+    return pos.X >= a.X and pos.X <= a.X + s.X and pos.Y >= a.Y and pos.Y <= a.Y + s.Y
+end
+
+local function RowHover(row, baseColor)
+    Connect(row.MouseEnter, function() Tween(row, 0.12, { BackgroundColor3 = T.Hover }) end)
+    Connect(row.MouseLeave, function() Tween(row, 0.12, { BackgroundColor3 = baseColor or T.Group }) end)
+end
+
+local function safeCall(fn, ...)
+    if type(fn) ~= "function" then return end
+    local args = table.pack(...)
+    task.spawn(function()
+        pcall(fn, table.unpack(args, 1, args.n))
+    end)
+end
+
+local function attachCallbacks(obj)
+    obj._listeners = obj._listeners or {}
+    function obj:OnChanged(fn)
+        if type(fn) == "function" then table.insert(self._listeners, fn) end
+        return self
+    end
+    return obj
+end
+
+local function applyTextToTarget(target, text)
+    if typeof(target) == "Instance" then
+        if target:IsA("TextLabel") or target:IsA("TextButton") or target:IsA("TextBox") then
+            target.Text = tostring(text)
+        end
+        return
+    end
+    if type(target) == "table" then
+        if type(target.SetText) == "function" then
+            target:SetText(tostring(text))
+        elseif target.TextLabel and target.TextLabel:IsA("TextLabel") then
+            target.TextLabel.Text = tostring(text)
+        elseif target.Container and target.Container:IsA("TextLabel") then
+            target.Container.Text = tostring(text)
+        end
+    end
+end
+
+local function emit(obj, options, ...)
+    if options and type(options.Callback) == "function" then
+        safeCall(options.Callback, ...)
+    end
+    for _, fn in ipairs(obj._listeners or {}) do
+        safeCall(fn, ...)
+    end
+end
+
+local IconAliases = {
+    home = { "house", "home-2" },
+    house = { "home", "home-2" },
+    ["external-link"] = { "square-arrow-out-up-right", "arrow-up-right-from-square" },
+}
+
+local IconLib = nil
+
+local function ensureIconLib()
+    if IconLib then return true end
+    pcall(function()
+        IconLib = loadstring(game:HttpGet(
+            "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua"
+        ))()
+    end)
+    return IconLib ~= nil
+end
+
+pcall(ensureIconLib)
+
+local function iconFileNameFor(url)
+    local hash = 5381
+    for i = 1, #url do
+        hash = ((hash * 33) + string.byte(url, i)) % 4294967291
+    end
+    local ext = url:match("%.(%w+)%??") or url:match("%.(%w+)$") or "png"
+    return tostring(hash) .. "." .. ext
+end
+
+local function downloadIcon(url)
+    if writeassetfile then
+        if isfolder and not isfolder("UILib") then pcall(makefolder, "UILib") end
+        if isfolder and not isfolder("UILib/icons") then pcall(makefolder, "UILib/icons") end
+        local path = "UILib/icons/" .. iconFileNameFor(url)
+        if isfile and isfile(path) then
+            local ok, asset = pcall(writeassetfile, path)
+            if ok and asset then return asset end
+        end
+        local ok, data = pcall(function() return game:HttpGet(url) end)
+        if ok and data and #data > 0 then
+            local ok2, asset = pcall(writeassetfile, path, data)
+            if ok2 and asset then return asset end
+        end
+    end
+
+    if writefile and getcustomasset and isfolder and makefolder then
+        if not isfolder("UILib") then pcall(makefolder, "UILib") end
+        if not isfolder("UILib/icons") then pcall(makefolder, "UILib/icons") end
+        local path = "UILib/icons/" .. iconFileNameFor(url)
+        if isfile and isfile(path) then
+            local ok, asset = pcall(getcustomasset, path)
+            if ok and asset then return asset end
+        end
+        local ok, data = pcall(function() return game:HttpGet(url) end)
+        if ok and data and #data > 0 then
+            pcall(writefile, path, data)
+            local ok2, asset = pcall(getcustomasset, path)
+            if ok2 and asset then return asset end
+        end
+    end
+
+    return nil
+end
+
+local function ResolveImage(name)
+    if not name or name == "" then return nil end
+
+    local cached = Library.IconCache[name]
+    if cached ~= nil then
+        return cached.url, cached.offset, cached.size
+    end
+
+    if type(name) == "number" then
+        local url = "rbxassetid://" .. tostring(name)
+        Library.IconCache[name] = { url = url }
+        return url, nil, nil
+    end
+
+    if type(name) ~= "string" then return nil end
+
+    if name:match("^rbxassetid://")
+        or name:match("^rbxasset://")
+        or name:match("^rbxthumb://")
+        or name:match("^synasset://")
+        or name:match("^assetdelivery://") then
+        Library.IconCache[name] = { url = name }
+        return name, nil, nil
+    end
+
+    if name:match("^https?://") then
+        local asset = downloadIcon(name)
+        Library.IconCache[name] = { url = asset }
+        return asset, nil, nil
+    end
+
+    if ensureIconLib() then
+        local clean = string.lower(name:gsub("^lucide[%-:]", ""))
+        local candidates = { clean }
+        for _, alias in ipairs(IconAliases[clean] or {}) do
+            table.insert(candidates, alias)
+        end
+        for _, candidate in ipairs(candidates) do
+            local ok, res = pcall(function() return IconLib.GetAsset(candidate) end)
+            if ok and res and res.Url then
+                Library.IconCache[name] = {
+                    url = res.Url,
+                    offset = res.ImageRectOffset,
+                    size = res.ImageRectSize,
+                }
+                return res.Url, res.ImageRectOffset, res.ImageRectSize
+            end
+        end
+    end
+
+    Library.IconCache[name] = { url = nil }
+    return nil
+end
+
+function Library:ApplyIcon(img, name)
+    if not img then return false end
+    local url, offset, size = ResolveImage(name)
+    if url then
+        img.Image = url
+        img.ImageRectOffset = offset or Vector2.zero
+        img.ImageRectSize = size or Vector2.zero
+        img.Visible = true
+        return true
+    end
+    img.Visible = false
+    return false
+end
+
+function Library:IconPreview(name)
+    local url = ResolveImage(name)
+    return url ~= nil
+end
+
+function Library:CloseActivePicker()
+    if self._activePicker then
+        self._activePicker:Destroy()
+        self._activePicker = nil
+    end
+    self._activePickerOwner = nil
+end
+
+local function openColorPicker(swatch, initialColor, onChange)
+    Library:CloseActivePicker()
+    Library._activePickerOwner = swatch
+
+    local parent = GuiParent()
+    local pickerGui = parent:FindFirstChild("UILibPickerOverlay")
+    if not pickerGui then
+        pickerGui = New("ScreenGui", {
+            Name = "UILibPickerOverlay",
+            ResetOnSpawn = false,
+            DisplayOrder = 250,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local panelW, panelH = 176, 190
+    local padding = 8
+    local svSize = 140
+    local hueW = 10
+
+    local swatchPos = swatch.AbsolutePosition
+    local swatchSize = swatch.AbsoluteSize
+    local x = swatchPos.X + swatchSize.X - panelW
+    local y = swatchPos.Y + swatchSize.Y + 4
+
+    local viewport = workspace.CurrentCamera.ViewportSize
+    if y + panelH > viewport.Y then
+        y = swatchPos.Y - panelH - 4
+    end
+    if x < 4 then x = 4 end
+
+    local panel = New("Frame", {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(panelW, panelH),
+        BackgroundColor3 = TK.Panel,
+        Active = true,
+        ZIndex = 250,
+    }, pickerGui)
+    Corner(panel, 12)
+    Stroke(panel, T.Stroke, 0.3)
+
+    local h, s, v = initialColor:ToHSV()
+
+    local svSquare = New("Frame", {
+        Position = UDim2.fromOffset(padding, padding),
+        Size = UDim2.fromOffset(svSize, svSize),
+        BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+        ClipsDescendants = true,
+        ZIndex = 251,
+    }, panel)
+    Corner(svSquare, 4)
+
+    local whiteOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 252,
+    }, svSquare)
+    New("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, whiteOverlay)
+
+    local blackOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        ZIndex = 253,
+    }, svSquare)
+    New("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0),
+        }),
+    }, blackOverlay)
+
+    local dot = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 254,
+    }, svSquare)
+    Corner(dot, 5)
+    New("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1.5 }, dot)
+
+    local hueBar = New("Frame", {
+        Position = UDim2.fromOffset(padding + svSize + 6, padding),
+        Size = UDim2.fromOffset(hueW, svSize),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 251,
+    }, panel)
+    Corner(hueBar, 4)
+    New("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+            ColorSequenceKeypoint.new(1/6, Color3.fromRGB(255, 255, 0)),
+            ColorSequenceKeypoint.new(2/6, Color3.fromRGB(0, 255, 0)),
+            ColorSequenceKeypoint.new(3/6, Color3.fromRGB(0, 255, 255)),
+            ColorSequenceKeypoint.new(4/6, Color3.fromRGB(0, 0, 255)),
+            ColorSequenceKeypoint.new(5/6, Color3.fromRGB(255, 0, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+        }),
+    }, hueBar)
+
+    local hueDot = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(h, 0, 0.5, 0),
+        Size = UDim2.fromOffset(14, 4),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        ZIndex = 254,
+    }, hueBar)
+    Corner(hueDot, 2)
+    New("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1 }, hueDot)
+
+    local preview = New("Frame", {
+        Position = UDim2.fromOffset(padding, padding + svSize + 8),
+        Size = UDim2.fromOffset(56, 24),
+        BackgroundColor3 = initialColor,
+        ZIndex = 251,
+    }, panel)
+    Corner(preview, 4)
+    Stroke(preview, T.Stroke, 0.4)
+
+    local rgbLbl = Label(panel, "", 11, "SubText")
+    rgbLbl.Position = UDim2.fromOffset(padding + 56 + 8, padding + svSize + 8)
+    rgbLbl.Size = UDim2.new(1, -(padding + 56 + 8 + padding), 0, 24)
+    rgbLbl.TextYAlignment = Enum.TextYAlignment.Center
+    rgbLbl.ZIndex = 251
+
+    local function refresh(doEmit)
+        local color = Color3.fromHSV(h, s, v)
+        svSquare.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        dot.Position = UDim2.fromScale(s, 1 - v)
+        hueDot.Position = UDim2.new(h, 0, 0.5, 0)
+        preview.BackgroundColor3 = color
+        rgbLbl.Text = string.format("R:%d G:%d B:%d",
+            math.floor(color.R * 255 + 0.5),
+            math.floor(color.G * 255 + 0.5),
+            math.floor(color.B * 255 + 0.5))
+        if doEmit ~= false then onChange(color) end
+    end
+
+    local draggingSv, draggingHue = false, false
+
+    Connect(svSquare.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSv = true
+            local relX = (input.Position.X - svSquare.AbsolutePosition.X) / svSquare.AbsoluteSize.X
+            local relY = (input.Position.Y - svSquare.AbsolutePosition.Y) / svSquare.AbsoluteSize.Y
+            s = math.clamp(relX, 0, 1)
+            v = 1 - math.clamp(relY, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(hueBar.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingHue = true
+            local rel = (input.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X
+            h = math.clamp(rel, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(UIS.InputChanged, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if draggingSv then
+            local relX = (input.Position.X - svSquare.AbsolutePosition.X) / svSquare.AbsoluteSize.X
+            local relY = (input.Position.Y - svSquare.AbsolutePosition.Y) / svSquare.AbsoluteSize.Y
+            s = math.clamp(relX, 0, 1)
+            v = 1 - math.clamp(relY, 0, 1)
+            refresh()
+        elseif draggingHue then
+            local rel = (input.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X
+            h = math.clamp(rel, 0, 1)
+            refresh()
+        end
+    end)
+
+    Connect(UIS.InputEnded, function()
+        draggingSv = false
+        draggingHue = false
+    end)
+
+    Library._activePicker = panel
+    refresh(false)
+end
+
+if not Library._pickerCloser then
+    Library._pickerCloser = UIS.InputBegan:Connect(function(input)
+        if not Library._activePicker then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        if InRect(Library._activePicker, input.Position) then return end
+        if Library._activePickerOwner and InRect(Library._activePickerOwner, input.Position) then return end
+        Library._pickerGuard = tick()
+        Library:CloseActivePicker()
+    end)
+end
+
+function Library:SetDPIScale(v)
+    local n = tonumber(v)
+    if not n then return end
+    local scale = n > 10 and (n / 100) or n
+    for _, w in ipairs(self.Windows) do
+        if type(w.SetDPIScale) == "function" then
+            pcall(function() w:SetDPIScale(scale) end)
+        end
+    end
+end
+
+Library._activeToasts = Library._activeToasts or {}
+
+local function layoutToasts()
+    local y = 16
+    for _, card in ipairs(Library._activeToasts) do
+        if card and card.Parent then
+            Tween(card, 0.25, { Position = UDim2.new(1, -16, 0, y) })
+            y = y + card.AbsoluteSize.Y + 8
+        end
+    end
+end
+
+function Library:Notify(text, duration)
+    local isTable = type(text) == "table"
+    local titleText = "Notification"
+    local bodyText = ""
+    local iconName = nil
+    local iconColor = T.Text
+
+    if isTable then
+        titleText = tostring(text.Title or text.title or "Notification")
+        bodyText = tostring(text.Description or text.description or text.Content or text.content or text.Message or text.message or "")
+        duration = text.Duration or text.Time or text.duration or text.time or duration or 4
+        iconName = text.Icon or text.icon
+        iconColor = text.IconColor or text.iconColor or T.Text
+        if bodyText == "" then
+            bodyText = titleText
+            titleText = "Notification"
+        end
+    else
+        bodyText = tostring(text or "")
+        duration = duration or 4
+    end
+
+    local entry = { Text = bodyText, Title = titleText, Time = os.date("%H:%M:%S"), Id = #Library.Notifications + 1 }
+    table.insert(Library.Notifications, 1, entry)
+    if #Library.Notifications > 50 then table.remove(Library.Notifications) end
+
+    local parent = GuiParent()
+    local notifGui = parent:FindFirstChild("UILibNotifications")
+    if not notifGui then
+        notifGui = New("ScreenGui", {
+            Name = "UILibNotifications",
+            ResetOnSpawn = false,
+            DisplayOrder = 200,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local startY = 16
+    for _, c in ipairs(Library._activeToasts) do
+        if c and c.Parent then startY = startY + c.AbsoluteSize.Y + 8 end
+    end
+
+    local card = New("Frame", {
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 40, 0, startY),
+        Size = UDim2.fromOffset(300, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = TK.Group,
+        BackgroundTransparency = 1,
+        ClipsDescendants = true,
+    }, notifGui)
+    Corner(card, 14)
+    Stroke(card, T.Stroke, 0.35)
+
+    local contentFrame = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+    }, card)
+    Pad(contentFrame, 14, 12, 14, 16)
+
+    local mainRow = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+    }, contentFrame)
+    local mainList = List(mainRow, 10, Enum.FillDirection.Horizontal)
+    mainList.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    if iconName then
+        local iconImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(24, 24),
+            ImageColor3 = iconColor,
+            LayoutOrder = 1,
+        }, mainRow)
+        Library:ApplyIcon(iconImg, iconName)
+    end
+
+    local textCol = New("Frame", {
+        Size = UDim2.new(1, iconName and -34 or 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        LayoutOrder = 2,
+    }, mainRow)
+    List(textCol, 4)
+
+    local title = Label(textCol, titleText, 14, "Text")
+    title.Size = UDim2.new(1, 0, 0, 16)
+    title.Font = T.FontTitle or Enum.Font.Gotham
+
+    local body = Label(textCol, bodyText, 13, "SubText")
+    body.Size = UDim2.new(1, 0, 0, 0)
+    body.AutomaticSize = Enum.AutomaticSize.Y
+    body.TextWrapped = true
+
+    local progressBg = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 3),
+        Position = UDim2.new(0, 0, 1, -3),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = 0.5,
+    }, card)
+
+    local progressFill = New("Frame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = iconColor ~= T.Text and iconColor or T.Accent,
+    }, progressBg)
+
+    table.insert(Library._activeToasts, card)
+    Tween(card, 0.3, { BackgroundTransparency = T.BgTransparency or 0, Position = UDim2.new(1, -16, 0, startY) })
+    task.defer(layoutToasts)
+
+    Tween(progressFill, duration, { Size = UDim2.new(0, 0, 1, 0) }, Enum.EasingStyle.Linear)
+
+    task.delay(duration, function()
+        if card and card.Parent then
+            Tween(card, 0.25, {
+                BackgroundTransparency = 1,
+                Position = UDim2.new(1, 40, 0, card.Position.Y.Offset),
+            })
+            task.wait(0.28)
+            local idx = table.find(Library._activeToasts, card)
+            if idx then table.remove(Library._activeToasts, idx) end
+            card:Destroy()
+            layoutToasts()
+        end
+    end)
+
+    if Library._notifViewer and Library._notifViewer.Refresh then
+        Library._notifViewer.Refresh()
+    end
+    return entry
+end
+
+local function overlayPositionPath(key)
+    return "UILib/positions/" .. key .. ".pos"
+end
+
+local function saveOverlayPosition(key, frame)
+    pcall(function()
+        if not writefile then return end
+        if makefolder and isfolder then
+            if not isfolder("UILib") then pcall(makefolder, "UILib") end
+            if not isfolder("UILib/positions") then pcall(makefolder, "UILib/positions") end
+        end
+        local pos = frame.Position
+        local anchor = frame.AnchorPoint
+        local data = {
+            xs = pos.X.Scale, xo = pos.X.Offset,
+            ys = pos.Y.Scale, yo = pos.Y.Offset,
+            ax = anchor.X, ay = anchor.Y,
+        }
+        writefile(overlayPositionPath(key), HttpService:JSONEncode(data))
+    end)
+end
+
+local function loadOverlayPosition(key, frame)
+    local applied = false
+    pcall(function()
+        if not readfile or not isfile then return end
+        local path = overlayPositionPath(key)
+        if not isfile(path) then return end
+        local data = HttpService:JSONDecode(readfile(path))
+        if type(data) ~= "table" then return end
+        local xs, xo, ys, yo = tonumber(data.xs), tonumber(data.xo), tonumber(data.ys), tonumber(data.yo)
+        if xs == nil or xo == nil or ys == nil or yo == nil then return end
+        frame.AnchorPoint = Vector2.new(tonumber(data.ax) or frame.AnchorPoint.X, tonumber(data.ay) or frame.AnchorPoint.Y)
+        frame.Position = UDim2.new(xs, xo, ys, yo)
+        applied = true
+    end)
+    return applied
+end
+
+function Library:AddOverlay(o)
+    o = o or {}
+
+    local parent = GuiParent()
+    local gui = parent:FindFirstChild("UILibFloating")
+    if not gui then
+        gui = New("ScreenGui", {
+            Name = "UILibFloating",
+            ResetOnSpawn = false,
+            DisplayOrder = 150,
+            IgnoreGuiInset = true,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        }, parent)
+    end
+
+    local positionKey = o.PositionKey or o.Name or "Overlay"
+    local obj = {
+        Type = "Overlay",
+        Value = tostring(o.Text or o.Default or ""),
+        Name = positionKey,
+    }
+    attachCallbacks(obj)
+
+    local frame = New("Frame", {
+        Name = o.Name or "Overlay",
+        AnchorPoint = o.AnchorPoint or Vector2.new(1, 0),
+        Position = o.Position or UDim2.new(1, -16, 0, 16),
+        Size = UDim2.fromOffset(0, 28),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundColor3 = TK.Group,
+        BackgroundTransparency = TK.GroupTransparency,
+        Active = true,
+        ClipsDescendants = true,
+    }, gui)
+
+    Corner(frame, 6)
+    local stroke = New("UIStroke", {
+        Color = TK.Stroke,
+        Transparency = 0.25,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1.5,
+    }, frame)
+    bindTheme(stroke, "Color", "Stroke")
+
+    local content = New("Frame", {
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+    }, frame)
+    Pad(content, 10, 0, 10, 0)
+    local layout = List(content, 6, Enum.FillDirection.Horizontal)
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local iconImg = nil
+    if o.Icon then
+        iconImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(14, 14),
+            ImageColor3 = TK.Text,
+            LayoutOrder = 1,
+        }, content)
+        if not Library:ApplyIcon(iconImg, o.Icon) then
+            iconImg:Destroy()
+            iconImg = nil
+        end
+    end
+
+    local label = Label(content, obj.Value, o.TextSize or 13, "Text")
+    label.Size = UDim2.fromOffset(0, 16)
+    label.AutomaticSize = Enum.AutomaticSize.X
+    label.LayoutOrder = 2
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.TextTruncate = Enum.TextTruncate.None
+
+    obj.Frame = frame
+    obj.Content = content
+    obj.Label = label
+    obj.Container = frame
+    obj.PositionKey = positionKey
+
+    function obj:GetPositionData()
+        local pos = frame.Position
+        local anchor = frame.AnchorPoint
+        return {
+            xs = pos.X.Scale, xo = pos.X.Offset,
+            ys = pos.Y.Scale, yo = pos.Y.Offset,
+            ax = anchor.X, ay = anchor.Y,
+        }
+    end
+
+    function obj:SetPositionData(data)
+        if type(data) ~= "table" then return end
+        local xs, xo = tonumber(data.xs), tonumber(data.xo)
+        local ys, yo = tonumber(data.ys), tonumber(data.yo)
+        if xs == nil or xo == nil or ys == nil or yo == nil then return end
+        frame.AnchorPoint = Vector2.new(tonumber(data.ax) or frame.AnchorPoint.X, tonumber(data.ay) or frame.AnchorPoint.Y)
+        frame.Position = UDim2.new(xs, xo, ys, yo)
+    end
+
+    function obj:SavePosition()
+        saveOverlayPosition(positionKey, frame)
+    end
+
+    function obj:LoadPosition()
+        return loadOverlayPosition(positionKey, frame)
+    end
+
+    function obj:SetValue(v, silent)
+        if type(v) == "table" and (v.xs or v.xo) then
+            self:SetPositionData(v)
+            if not silent then emit(self, o, v) end
+            return
+        end
+        self:SetText(v)
+        if not silent then emit(self, o, self.Value) end
+    end
+
+    function obj:SetText(text)
+        text = tostring(text or "")
+        obj.Value = text
+        label.Text = text
+        for _, fn in ipairs(obj._listeners or {}) do
+            safeCall(fn, text)
+        end
+    end
+
+    function obj:SetIcon(name)
+        if not iconImg then
+            iconImg = New("ImageLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(14, 14),
+                ImageColor3 = TK.Text,
+                LayoutOrder = 1,
+            }, content)
+        end
+        if not Library:ApplyIcon(iconImg, name) then
+            iconImg:Destroy()
+            iconImg = nil
+        end
+    end
+
+    function obj:SetVisible(state)
+        frame.Visible = not not state
+    end
+
+    function obj:Destroy()
+        frame:Destroy()
+    end
+
+    local draggable = o.Draggable ~= false
+    local dragging, dragStart, startPos = false, nil, nil
+
+    Connect(frame.InputBegan, function(input)
+        if not draggable then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+        end
+    end)
+    Connect(UIS.InputChanged, function(input)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    Connect(UIS.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging then
+                dragging = false
+                obj:SavePosition()
+                if positionKey then
+                    Library.Flags[positionKey] = obj:GetPositionData()
+                end
+            end
+        end
+    end)
+
+    if o.Default then
+        obj:SetText(o.Default)
+    end
+
+    task.defer(function()
+        obj:LoadPosition()
+    end)
+
+    if positionKey then
+        Library.Options[positionKey] = obj
+        Library.Flags[positionKey] = obj:GetPositionData()
+    end
+
+    return obj
+end
+
+local function ProfileCacheKey(value)
+    if type(value) == "table" then
+        return tostring(value.UserId or value.Id or value.userId or value.id
+            or value.Name or value.Username or value.name or value.username or "")
+    end
+    return tostring(value)
+end
+
+local function NormalizeProfileInput(value)
+    if type(value) == "table" then
+        return {
+            UserId      = value.UserId or value.Id or value.userId or value.id,
+            Name        = value.Name or value.Username or value.name or value.username,
+            DisplayName = value.DisplayName or value.displayName or value.Displayname,
+            Image       = value.Image or value.Avatar or value.image or value.avatar,
+        }
+    end
+    local num = tonumber(value)
+    return {
+        UserId = num,
+        Name   = (not num) and tostring(value) or nil,
+    }
+end
+
+local function FetchProfile(value, callback)
+    local key = ProfileCacheKey(value)
+    local cached = Library._userCache[key]
+    if cached then
+        if callback then callback(cached) end
+        return cached
+    end
+
+    if Library._userFetching[key] then
+        if callback then table.insert(Library._userFetching[key], callback) end
+        return nil
+    end
+
+    Library._userFetching[key] = callback and { callback } or {}
+
+    local initial = NormalizeProfileInput(value)
+
+    task.spawn(function()
+        local info = {
+            UserId      = initial.UserId,
+            Name        = initial.Name,
+            DisplayName = initial.DisplayName,
+            Image       = initial.Image,
+        }
+
+        if not info.UserId and info.Name and info.Name ~= "" then
+            local ok, id = pcall(function()
+                return Players:GetUserIdFromNameAsync(info.Name)
+            end)
+            if ok and id then info.UserId = id end
+        end
+
+        if info.UserId then
+            local plr = Players:GetPlayerByUserId(info.UserId)
+            if plr then
+                info.Name = plr.Name
+                info.DisplayName = plr.DisplayName
+            else
+                if not info.Name then
+                    local ok, name = pcall(function()
+                        return Players:GetNameFromUserIdAsync(info.UserId)
+                    end)
+                    if ok and name then info.Name = name end
+                end
+                if not info.DisplayName then info.DisplayName = info.Name end
+            end
+
+            if not info.Image then
+                local thumbOk, thumb = pcall(function()
+                    return Players:GetUserThumbnailAsync(
+                        info.UserId,
+                        Enum.ThumbnailType.HeadShot,
+                        Enum.ThumbnailSize.Size48x48
+                    )
+                end)
+                if thumbOk and thumb then info.Image = thumb end
+            end
+        end
+
+        info.Name        = info.Name        or key
+        info.DisplayName = info.DisplayName or info.Name
+
+        Library._userCache[key] = info
+
+        local callbacks = Library._userFetching[key]
+        Library._userFetching[key] = nil
+        if callbacks then
+            for _, cb in ipairs(callbacks) do
+                pcall(cb, info)
+            end
+        end
+    end)
+
+    return nil
+end
+
+function Library:GetProfile(value)
+    return Library._userCache[ProfileCacheKey(value)]
+end
+
+function Library:FetchProfile(value, callback)
+    return FetchProfile(value, callback)
+end
+
+local function attachTooltip(target, text)
+    if not text or text == "" then return end
+    local tip = nil
+
+    Connect(target.MouseEnter, function()
+        if tip then tip:Destroy() tip = nil end
+
+        local parent = GuiParent()
+        local tipGui = parent:FindFirstChild("UILibTooltips")
+        if not tipGui then
+            tipGui = New("ScreenGui", {
+                Name = "UILibTooltips",
+                ResetOnSpawn = false,
+                DisplayOrder = 300,
+                IgnoreGuiInset = true,
+                ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+            }, parent)
+        end
+
+        tip = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.fromOffset(0, 0),
+            AutomaticSize = Enum.AutomaticSize.XY,
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = T.ElementTransparency or 0.55,
+            ZIndex = 300,
+        }, tipGui)
+        Corner(tip, 8)
+        Stroke(tip, T.Stroke, 0.4)
+        Pad(tip, 8, 4, 8, 4)
+
+        New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(0, 0),
+            AutomaticSize = Enum.AutomaticSize.XY,
+            Text = tostring(text),
+            TextSize = 13,
+            TextColor3 = TK.Text,
+            TextTransparency = Library.TextTransparency,
+            Font = T.Font,
+            TextWrapped = false,
+            RichText = true,
+            ZIndex = 301,
+        }, tip)
+
+        task.defer(function()
+            if not tip or not tip.Parent then return end
+            local pos = target.AbsolutePosition
+            local size = target.AbsoluteSize
+            tip.Position = UDim2.fromOffset(pos.X + size.X / 2, pos.Y + size.Y + 6)
+        end)
+    end)
+
+    Connect(target.MouseLeave, function()
+        if tip then
+            tip:Destroy()
+            tip = nil
+        end
+    end)
+end
+
+local function BuildElements(holder, reg)
+    local api = {}
+
+    function api:AddLabel(text)
+        local l = Label(holder, tostring(text or ""), 14, "SubText")
+        l.Size = UDim2.new(1, 0, 0, 0)
+        l.AutomaticSize = Enum.AutomaticSize.Y
+        l.TextWrapped = true
+        Pad(l, 4, 2, 4, 2)
+        local obj = {
+            Type    = "Label",
+            Value   = tostring(text or ""),
+            Callback = nil,
+            TextLabel = l,
+            Container = l,
+        }
+        obj._listeners = {}
+        function obj:SetText(new)
+            self.Value = tostring(new or "")
+            l.Text = self.Value
+            if type(self.Callback) == "function" then
+                safeCall(self.Callback, self.Value)
+            end
+            for _, fn in ipairs(self._listeners or {}) do
+                safeCall(fn, self.Value)
+            end
+        end
+        function obj:GetText() return self.Value end
+        function obj:OnChanged(fn)
+            if type(fn) == "function" then table.insert(self._listeners, fn) end
+            return self
+        end
+        return obj
+    end
+
+    function api:AddDivider()
+        local line = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 2),
+            BackgroundColor3 = TK.Stroke,
+            BackgroundTransparency = TK.DividerTransparency,
+        }, holder)
+        local obj = {
+            Type = "Divider",
+            Container = line,
+        }
+        attachCallbacks(obj)
+        return obj
+    end
+
+    function api:AddButton(text, callback)
+        local obj = { Type = "Button" }
+        attachCallbacks(obj)
+
+        local b = New("TextButton", {
+            Text = text,
+            Font = T.Font or Enum.Font.Gotham,
+            TextSize = 14,
+            TextColor3 = TK.Text,
+            TextTransparency = Library.TextTransparency or 0,
+            Size = UDim2.new(1, 0, 0, 34),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+            AutoButtonColor = false,
+        }, holder)
+        Corner(b, 10)
+        Stroke(b, T.Stroke, 0.55)
+        Connect(b.MouseEnter, function() Tween(b, 0.12, { BackgroundColor3 = T.Hover }) end)
+        Connect(b.MouseLeave, function() Tween(b, 0.12, { BackgroundColor3 = T.Element }) end)
+
+        local opts = { Callback = callback }
+        local function fire() emit(obj, opts) end
+        Connect(b.MouseButton1Click, fire)
+
+        function obj:Press() fire() end
+        obj.Button = b
+        obj.Container = b
+        return obj
+    end
+
+    function api:AddToggle(idx, o)
+        o = o or {}
+        local obj = { Value = o.Default or false, Type = "Toggle" }
+        attachCallbacks(obj)
+        obj._inlineElements = {}
+
+        local row = New("TextButton", {
+            Text = "",
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+        }, holder)
+        RowHover(row)
+
+        local l = Label(row, o.Text or idx, 14, "Text")
+        l.Position = UDim2.fromOffset(6, 0)
+        l.Size = UDim2.new(1, -70, 1, 0)
+
+        local gearBtn = New("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -4, 0.5, 0),
+            Size = UDim2.fromOffset(20, 20),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = 1,
+            Text = "",
+            AutoButtonColor = false,
+            ZIndex = 3,
+        }, row)
+        local gearImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(14, 14),
+            ImageColor3 = TK.SubText,
+            ImageTransparency = 0.15,
+        }, gearBtn)
+        Library:ApplyIcon(gearImg, "settings")
+        gearBtn.Visible = false
+
+        local box = New("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -28, 0.5, 0),
+            Size = UDim2.fromOffset(22, 22),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+        }, row)
+        Corner(box, 8)
+        Stroke(box, T.Stroke, 0.4)
+
+        local check = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(14, 14),
+            ImageColor3 = TK.Accent,
+            ImageTransparency = 1,
+        }, box)
+        Library:ApplyIcon(check, "check")
+
+        if o.Tooltip and o.Tooltip ~= "" then
+            attachTooltip(box, o.Tooltip)
+        end
+
+        local configPanel = nil
+        local configOpen = false
+        local function closeConfigPanel()
+            if configPanel and configPanel.Parent then
+                Tween(configPanel, 0.18, { BackgroundTransparency = 1 })
+                task.delay(0.18, function()
+                    if configPanel then pcall(function() configPanel:Destroy() end) end
+                    configPanel = nil
+                end)
+            end
+            configOpen = false
+        end
+
+        local function openConfigPanel()
+            if configOpen then
+                closeConfigPanel()
+                return
+            end
+            Library:CloseActivePicker()
+            local parentGui = GuiParent()
+            local overlay = parentGui:FindFirstChild("UILibPopouts")
+            if not overlay then
+                overlay = New("ScreenGui", {
+                    Name = "UILibPopouts",
+                    ResetOnSpawn = false,
+                    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+                    DisplayOrder = 100,
+                }, parentGui)
+            end
+
+            local abs = gearBtn.AbsolutePosition
+            local asz = gearBtn.AbsoluteSize
+            local panel = New("Frame", {
+                Name = "ToggleConfig",
+                Position = UDim2.fromOffset(abs.X + asz.X - 160, abs.Y + asz.Y + 6),
+                Size = UDim2.fromOffset(160, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = TK.Panel,
+                BackgroundTransparency = T.BgTransparency or 0.2,
+                ZIndex = 200,
+            }, overlay)
+            Corner(panel, 12)
+            Stroke(panel, T.Stroke, 0.35)
+            Pad(panel, 10, 10, 10, 10)
+            List(panel, 8)
+
+            local title = Label(panel, "Configure", 13, "Text")
+            title.Size = UDim2.new(1, 0, 0, 16)
+
+            local modeRow = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 28),
+                BackgroundTransparency = 1,
+            }, panel)
+            local modeLbl = Label(modeRow, "Key Mode", 12, "SubText")
+            modeLbl.Size = UDim2.new(0.45, 0, 1, 0)
+
+            local modeBtn = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, 0, 0.5, 0),
+                Size = UDim2.fromOffset(72, 24),
+                BackgroundColor3 = TK.Element,
+                BackgroundTransparency = TK.ElementTransparency,
+                Text = tostring(obj._keyMode or "Toggle"),
+                TextSize = 12,
+                TextColor3 = TK.Text,
+                Font = T.Font,
+                AutoButtonColor = false,
+            }, modeRow)
+            Corner(modeBtn, 8)
+            Stroke(modeBtn, T.Stroke, 0.5)
+
+            Connect(modeBtn.MouseButton1Click, function()
+                local nextMode = (obj._keyMode == "Hold") and "Toggle" or "Hold"
+                obj._keyMode = nextMode
+                modeBtn.Text = nextMode
+                if obj._keybindObj then
+                    obj._keybindObj.Mode = nextMode
+                end
+            end)
+
+            configPanel = panel
+            configOpen = true
+            panel.BackgroundTransparency = 1
+            Tween(panel, 0.2, { BackgroundTransparency = T.BgTransparency or 0.2 })
+
+            Connect(UIS.InputBegan, function(input)
+                if not configOpen then return end
+                if input.UserInputType == Enum.UserInputType.MouseButton1
+                    or input.UserInputType == Enum.UserInputType.Touch then
+                    local mp = UIS:GetMouseLocation()
+                    if not InRect(panel, mp) and not InRect(gearBtn, mp) then
+                        closeConfigPanel()
+                    end
+                end
+            end)
+        end
+
+        Connect(gearBtn.MouseButton1Click, function()
+            openConfigPanel()
+        end)
+        Connect(gearBtn.MouseEnter, function()
+            Tween(gearImg, 0.15, { ImageColor3 = T.Text, ImageTransparency = 0 })
+        end)
+        Connect(gearBtn.MouseLeave, function()
+            Tween(gearImg, 0.15, { ImageColor3 = T.SubText, ImageTransparency = 0.15 })
+        end)
+
+        local function repositionInline()
+            local sorted = {}
+            for _, elem in ipairs(obj._inlineElements) do
+                if elem.type == "Keybind" then table.insert(sorted, elem) end
+            end
+            for _, elem in ipairs(obj._inlineElements) do
+                if elem.type == "ColorPicker" then table.insert(sorted, elem) end
+            end
+
+            local gearSpace = gearBtn.Visible and 24 or 0
+            local rightOffset = 28 + gearSpace
+            for _, elem in ipairs(sorted) do
+                elem.instance.AnchorPoint = Vector2.new(1, 0.5)
+                elem.instance.Position = UDim2.new(1, -rightOffset, 0.5, 0)
+                rightOffset = rightOffset + elem.width + 6
+            end
+
+            box.Position = UDim2.new(1, -(6 + gearSpace), 0.5, 0)
+
+            local totalWidth = 0
+            for _, elem in ipairs(sorted) do
+                totalWidth = totalWidth + elem.width
+            end
+            local count = #sorted
+            local labelPad = 42 + gearSpace
+            if count > 0 then
+                labelPad = 42 + gearSpace + totalWidth + 6 * (count - 1)
+            end
+            l.Size = UDim2.new(1, -labelPad, 1, 0)
+        end
+        obj._repositionInline = repositionInline
+
+        function obj:SetValue(v, silent)
+            obj.Value = not not v
+            Library.Flags[idx] = obj.Value
+            if obj.Value then
+                Tween(box, 0.2, { BackgroundColor3 = T.Hover })
+                Tween(check, 0.2, { ImageTransparency = 0 })
+            else
+                Tween(box, 0.2, { BackgroundColor3 = T.Element })
+                Tween(check, 0.2, { ImageTransparency = 1 })
+            end
+            if not silent then emit(obj, o, obj.Value) end
+        end
+
+        Connect(row.MouseButton1Click, function() obj:SetValue(not obj.Value) end)
+        reg(idx, obj)
+        obj:SetValue(obj.Value, true)
+
+        Library:OnTheme(function()
+            box.BackgroundColor3 = obj.Value and T.Hover or T.Element
+        end)
+
+        function obj:AddInlineKeybind(kbName, kbOpts)
+            kbOpts = kbOpts or {}
+
+            local keyChip = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -36, 0.5, 0),
+                Size = UDim2.fromOffset(24, 24),
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundColor3 = TK.Element,
+                BackgroundTransparency = TK.ElementTransparency,
+                Text = "—",
+                TextSize = 12,
+                TextColor3 = TK.SubText,
+                TextTransparency = Library.TextTransparency or 0,
+                Font = T.Font,
+                AutoButtonColor = false,
+                ClipsDescendants = true,
+                ZIndex = 2,
+            }, row)
+            Corner(keyChip, 8)
+            Stroke(keyChip, T.Stroke, 0.5)
+            Pad(keyChip, 6, 0, 6, 0)
+            New("UISizeConstraint", { MinSize = Vector2.new(24, 24) }, keyChip)
+
+            local elemEntry = { instance = keyChip, width = 24, type = "Keybind" }
+            table.insert(obj._inlineElements, elemEntry)
+
+            Connect(keyChip:GetPropertyChangedSignal("AbsoluteSize"), function()
+                local w = keyChip.AbsoluteSize.X
+                if w > 0 then
+                    elemEntry.width = w
+                    repositionInline()
+                end
+            end)
+            task.defer(function()
+                local w = keyChip.AbsoluteSize.X
+                if w > 0 then elemEntry.width = w end
+                repositionInline()
+            end)
+
+            local listening = false
+            local boundKey = Enum.KeyCode.Unknown
+            if type(kbOpts.Default) == "string" and kbOpts.Default ~= "None" then
+                boundKey = Enum.KeyCode[kbOpts.Default] or Enum.KeyCode.Unknown
+            elseif typeof(kbOpts.Default) == "EnumItem" then
+                boundKey = kbOpts.Default
+            end
+
+            local function refreshChip()
+                if boundKey == Enum.KeyCode.Unknown then
+                    keyChip.Text = "—"
+                    keyChip.TextColor3 = T.SubText
+                else
+                    keyChip.Text = boundKey.Name
+                    keyChip.TextColor3 = T.Text
+                end
+            end
+            refreshChip()
+            Library:OnTheme(refreshChip)
+
+            local function stopListening(resetText)
+                listening = false
+                Library._listening = false
+                Library._listeningStart = nil
+                if resetText then refreshChip() end
+            end
+
+            Connect(keyChip.MouseButton1Click, function()
+                listening = true
+                Library._listening = true
+                Library._listeningStart = tick()
+                keyChip.Text = "..."
+                keyChip.TextColor3 = T.Accent
+            end)
+
+            local kbObj = { Value = boundKey, Type = "Keybind", Name = kbName }
+            attachCallbacks(kbObj)
+
+            function kbObj:SetValue(v, silent)
+                boundKey = v
+                self.Value = v
+                Library.Flags[kbName] = v
+                refreshChip()
+                if not silent then emit(self, kbOpts, v) end
+            end
+
+            Connect(UIS.InputBegan, function(input, gameProcessed)
+                if listening then
+                    if input.UserInputType == Enum.UserInputType.MouseButton1
+                        or input.UserInputType == Enum.UserInputType.Touch then
+                        local mp = UIS:GetMouseLocation()
+                        if not InRect(keyChip, mp) then stopListening(true) end
+                        return
+                    end
+                    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                    if input.KeyCode == Enum.KeyCode.Escape then
+                        stopListening(true)
+                        return
+                    end
+                    if gameProcessed then return end
+                    if isBlacklistedKey(input.KeyCode) then
+                        stopListening(true)
+                        return
+                    end
+                    stopListening(false)
+                    kbObj:SetValue(input.KeyCode)
+                    return
+                end
+                if gameProcessed or Library._listening then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                if boundKey == Enum.KeyCode.Unknown then return end
+                if input.KeyCode == boundKey then
+                    local mode = obj._keyMode or "Toggle"
+                    if mode == "Hold" then
+                        if kbOpts.SyncToggleState then
+                            obj:SetValue(true)
+                        end
+                    else
+                        if kbOpts.SyncToggleState then
+                            obj:SetValue(not obj.Value)
+                        end
+                    end
+                    if type(kbOpts.OnPressed) == "function" then safeCall(kbOpts.OnPressed) end
+                    emit(kbObj, kbOpts, boundKey)
+                end
+            end)
+
+            Connect(UIS.InputEnded, function(input)
+                if Library._listening then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                if boundKey == Enum.KeyCode.Unknown then return end
+                if input.KeyCode == boundKey and (obj._keyMode or "Toggle") == "Hold" then
+                    if kbOpts.SyncToggleState then
+                        obj:SetValue(false)
+                    end
+                end
+            end)
+
+            kbObj.Mode = kbOpts.Mode or "Toggle"
+            obj._keyMode = kbObj.Mode
+            obj._keybindObj = kbObj
+            gearBtn.Visible = true
+            repositionInline()
+
+            Library.Options[kbName] = kbObj
+            Library.Flags[kbName] = boundKey
+            return kbObj
+        end
+
+        function obj:AddInlineColorPicker(cpName, cpOpts)
+            cpOpts = cpOpts or {}
+
+            local swatch = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -36, 0.5, 0),
+                Size = UDim2.fromOffset(22, 22),
+                BackgroundColor3 = cpOpts.Default or Color3.fromRGB(255, 255, 255),
+                Text = "",
+                AutoButtonColor = false,
+                ZIndex = 2,
+            }, row)
+            Corner(swatch, 6)
+            Stroke(swatch, T.Stroke, 0.4)
+
+            local elemEntry = { instance = swatch, width = 22, type = "ColorPicker" }
+            table.insert(obj._inlineElements, elemEntry)
+            repositionInline()
+
+            local colorObj = {
+                Value = cpOpts.Default or Color3.fromRGB(255, 255, 255),
+                Type = "ColorPicker",
+                Name = cpName,
+            }
+            attachCallbacks(colorObj)
+
+            function colorObj:SetValue(color, silent)
+                if typeof(color) ~= "Color3" then return end
+                colorObj.Value = color
+                swatch.BackgroundColor3 = color
+                Library.Flags[cpName] = color
+                if not silent then emit(colorObj, cpOpts, color) end
+            end
+
+            Connect(swatch.MouseButton1Click, function()
+                if (tick() - (Library._pickerGuard or 0)) < 0.15 then return end
+                if Library._activePickerOwner == swatch then
+                    Library:CloseActivePicker()
+                else
+                    openColorPicker(swatch, colorObj.Value, function(newColor)
+                        colorObj.Value = newColor
+                        swatch.BackgroundColor3 = newColor
+                        Library.Flags[cpName] = newColor
+                        emit(colorObj, cpOpts, newColor)
+                    end)
+                end
+            end)
+
+            Library.Options[cpName] = colorObj
+            Library.Flags[cpName] = colorObj.Value
+
+            return colorObj
+        end
+
+        obj.Container = row
+        return obj
+    end
+
+    function api:AddSlider(idx, o)
+        o = o or {}
+        local min, max, rnd = o.Min or 0, o.Max or 100, o.Rounding or 0
+        local obj = { Value = math.clamp(o.Default or min, min, max), Type = "Slider", Min = min }
+        attachCallbacks(obj)
+
+        local row = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 50),
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = 1,
+        }, holder)
+        RowHover(row)
+
+        local l = Label(row, o.Text or idx, 14, "Text")
+        l.Position = UDim2.fromOffset(6, 6)
+        l.Size = UDim2.new(0.62, 0, 0, 18)
+
+        local valLabel = Label(row, "", 14, "SubText")
+        valLabel.AnchorPoint = Vector2.new(1, 0)
+        valLabel.Position = UDim2.new(1, -8, 0, 6)
+        valLabel.Size = UDim2.new(0.35, 0, 0, 18)
+        valLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+        local bar = New("Frame", {
+            Position = UDim2.fromOffset(6, 34),
+            Size = UDim2.new(1, -12, 0, 5),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+        }, row)
+        Corner(bar, 3)
+        Stroke(bar, T.Stroke, 0.55)
+
+        local fill = New("Frame", {
+            Size = UDim2.fromScale(0, 1),
+            BackgroundColor3 = TK.Accent,
+        }, bar)
+        Corner(fill, 3)
+
+        local knob = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(14, 14),
+            BackgroundColor3 = TK.Accent,
+        }, bar)
+        Corner(knob, 7)
+        Stroke(knob, T.Stroke, 0.25)
+
+        local hitbox = New("TextButton", {
+            Text = "",
+            Position = UDim2.fromOffset(6, 22),
+            Size = UDim2.new(1, -12, 0, 28),
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+            ZIndex = 5,
+        }, row)
+
+        function obj:SetValue(v, silent)
+            local mult = 10 ^ rnd
+            v = math.clamp(math.floor(v * mult + 0.5) / mult, min, max)
+            obj.Value = v
+            Library.Flags[idx] = v
+            local alpha = (v - min) / (max - min)
+            Tween(fill, 0.1, { Size = UDim2.fromScale(alpha, 1) })
+            Tween(knob, 0.1, { Position = UDim2.new(alpha, 0, 0.5, 0) })
+            valLabel.Text = tostring(v) .. (o.Suffix or "")
+            if not silent then emit(obj, o, v) end
+        end
+
+        local dragging = false
+        local function update(x)
+            local alpha = math.clamp((x - hitbox.AbsolutePosition.X) / hitbox.AbsoluteSize.X, 0, 1)
+            obj:SetValue(min + (max - min) * alpha)
+        end
+
+        Connect(hitbox.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                update(input.Position.X)
+            end
+        end)
+        Connect(UIS.InputChanged, function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+                or input.UserInputType == Enum.UserInputType.Touch) then
+                update(input.Position.X)
+            end
+        end)
+        Connect(UIS.InputEnded, function() dragging = false end)
+
+        reg(idx, obj)
+        obj:SetValue(obj.Value, true)
+        obj.Container = row
+        return obj
+    end
+
+    function api:AddColorPicker(idx, o)
+        o = o or {}
+        local obj = { Value = o.Default or Color3.fromRGB(255, 255, 255), Type = "ColorPicker" }
+        attachCallbacks(obj)
+
+        local row = New("TextButton", {
+            Text = "",
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+        }, holder)
+        RowHover(row)
+
+        local swatch = New("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 6, 0.5, 0),
+            Size = UDim2.fromOffset(24, 24),
+            BackgroundColor3 = obj.Value,
+        }, row)
+        Corner(swatch, 8)
+        Stroke(swatch, T.Stroke, 0.4)
+
+        local lbl = Label(row, o.Text or idx, 14, "Text")
+        lbl.Position = UDim2.fromOffset(38, 0)
+        lbl.Size = UDim2.new(1, -44, 1, 0)
+
+        local h, s, v = obj.Value:ToHSV()
+
+        local function updateSwatch()
+            swatch.BackgroundColor3 = obj.Value
+        end
+
+        Connect(row.MouseButton1Click, function()
+            if (tick() - (Library._pickerGuard or 0)) < 0.15 then return end
+            if Library._activePickerOwner == swatch then
+                Library:CloseActivePicker()
+            else
+                openColorPicker(swatch, obj.Value, function(newColor)
+                    obj.Value = newColor
+                    h, s, v = newColor:ToHSV()
+                    updateSwatch()
+                    Library.Flags[idx] = newColor
+                    emit(obj, o, newColor)
+                end)
+            end
+        end)
+
+        function obj:SetValue(color, silent)
+            if typeof(color) ~= "Color3" then return end
+            obj.Value = color
+            h, s, v = color:ToHSV()
+            updateSwatch()
+            Library.Flags[idx] = color
+            if Library._activePickerOwner == swatch then
+                Library:CloseActivePicker()
+            end
+            if not silent then emit(obj, o, color) end
+        end
+
+        reg(idx, obj)
+        obj.Container = row
+        return obj
+    end
+
+    function api:AddDropdown(idx, o)
+        o = o or {}
+        local values = o.Values or {}
+        local profiles = o.Profiles == true
+        local obj = {
+            Value = o.Multi and {} or (o.Default or values[1]),
+            Type = "Dropdown",
+            Values = values,
+            Multi = o.Multi or false,
+            _links = {},
+        }
+        attachCallbacks(obj)
+        if o.Multi and type(o.Default) == "table" then
+            for _, v in ipairs(o.Default) do obj.Value[v] = true end
+        end
+
+        local itemHeight = profiles and 44 or 28
+
+        local row = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+        }, holder)
+        List(row, 4)
+
+        local head = New("TextButton", {
+            Text = "",
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+            AutoButtonColor = false,
+            ClipsDescendants = true,
+        }, row)
+        Corner(head, 10)
+        Stroke(head, T.Stroke, 0.4)
+        Connect(head.MouseEnter, function() Tween(head, 0.12, { BackgroundColor3 = T.Hover }) end)
+        Connect(head.MouseLeave, function() Tween(head, 0.12, { BackgroundColor3 = T.Element }) end)
+
+        local titleLbl = Label(head, o.Text or idx, 14, "Text")
+        titleLbl.Position = UDim2.fromOffset(10, 0)
+        titleLbl.Size = UDim2.new(0.42, 0, 1, 0)
+
+        local currentAvatar = nil
+        if profiles then
+            currentAvatar = New("ImageLabel", {
+                BackgroundTransparency = 1,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -32, 0.5, 0),
+                Size = UDim2.fromOffset(22, 22),
+                Image = "",
+                Visible = false,
+            }, head)
+            Corner(currentAvatar, 11)
+            Stroke(currentAvatar, T.Stroke, 0.4)
+        end
+
+        local currentLbl = Label(head, "", 13, "SubText")
+        currentLbl.AnchorPoint = Vector2.new(1, 0.5)
+        if profiles then
+            currentLbl.Position = UDim2.new(1, -58, 0.5, 0)
+            currentLbl.Size     = UDim2.new(0.5, -68, 0, 16)
+        else
+            currentLbl.Position = UDim2.new(1, -32, 0.5, 0)
+            currentLbl.Size     = UDim2.new(0.5, -20, 0, 16)
+        end
+        currentLbl.TextXAlignment = Enum.TextXAlignment.Right
+        currentLbl.TextTruncate   = Enum.TextTruncate.AtEnd
+
+        local arrow = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -10, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16),
+            ImageColor3 = TK.SubText,
+        }, head)
+        Library:ApplyIcon(arrow, "chevron-down")
+
+        local listWrap = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = TK.ElementTransparency,
+            ClipsDescendants = true,
+            Visible = false,
+            LayoutOrder = 2,
+        }, row)
+        Corner(listWrap, 10)
+        Stroke(listWrap, T.Stroke, 0.8)
+
+        local listScroll = New("ScrollingFrame", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+        }, listWrap)
+        Corner(listScroll, 8)
+        List(listScroll, 3)
+        Pad(listScroll, 5, 5, 5, 5)
+
+        local listScale = New("UIScale", { Scale = 1 }, listWrap)
+        local items = {}
+        local state = { open = false }
+
+        local function computeListHeight()
+            local count = #obj.Values
+            local h = count * itemHeight + math.max(0, count - 1) * 3 + 10
+            return math.clamp(h, 32, profiles and 320 or 220)
+        end
+
+        function state.close()
+            state.open = false
+            Tween(listScale, 0.15, { Scale = 0.96 })
+            task.delay(0.12, function()
+                if not state.open then
+                    listWrap.Visible = false
+                    listWrap.Size = UDim2.new(1, 0, 0, 0)
+                end
+            end)
+            Tween(arrow, 0.18, { Rotation = 0 })
+        end
+        function state.hitTest(pos)
+            return InRect(head, pos) or (state.open and InRect(listWrap, pos))
+        end
+        table.insert(Library._dropdowns, state)
+
+        local function valueLabel(v)
+            if type(v) == "table" then
+                return v.DisplayName or v.Name or v.Username or tostring(v.UserId or "?")
+            end
+            return tostring(v)
+        end
+
+        local function getText()
+            if o.Multi then
+                local sel = {}
+                for _, v in ipairs(obj.Values) do
+                    if obj.Value[v] then table.insert(sel, v) end
+                end
+                if profiles then
+                    if #sel == 0 then return "None" end
+                    if #sel == 1 then
+                        local info = Library:GetProfile(sel[1])
+                        return (info and (info.DisplayName or info.Name)) or valueLabel(sel[1])
+                    end
+                    return #sel .. " selected"
+                end
+                return #sel > 0 and table.concat(sel, ", ") or "None"
+            end
+            if profiles then
+                local info = Library:GetProfile(obj.Value)
+                if info then return info.DisplayName or info.Name or valueLabel(obj.Value) end
+                return valueLabel(obj.Value or "None")
+            end
+            return tostring(obj.Value or "None")
+        end
+
+        local function updateHeaderAvatar()
+            if not currentAvatar then return end
+            if o.Multi then
+                currentAvatar.Visible = false
+                return
+            end
+            local info = Library:GetProfile(obj.Value)
+            if info and info.Image then
+                currentAvatar.Image = info.Image
+                currentAvatar.Visible = true
+            else
+                currentAvatar.Visible = false
+            end
+        end
+
+        local function snapshot()
+            if not o.Multi then return obj.Value end
+            local copy = {}
+            for k, on in pairs(obj.Value) do if on then copy[k] = true end end
+            return copy
+        end
+
+        function obj:_updateLinks()
+            if #obj._links == 0 then return end
+            for _, link in ipairs(obj._links) do
+                local show = false
+                if o.Multi then
+                    for _, v in ipairs(link.values) do
+                        if obj.Value[v] then show = true break end
+                    end
+                else
+                    for _, v in ipairs(link.values) do
+                        if obj.Value == v then show = true break end
+                    end
+                end
+                if link.container and link.container.Parent then
+                    link.container.Visible = show
+                end
+            end
+        end
+
+        function obj:AddLink(element, values)
+            if type(values) ~= "table" then values = { values } end
+            local container = element and (element.Container or element.Button or element.TextLabel)
+            if not container then return self end
+            table.insert(obj._links, { container = container, values = values })
+            obj:_updateLinks()
+            return self
+        end
+
+        local function refresh()
+            currentLbl.Text = getText()
+            updateHeaderAvatar()
+            Library.Flags[idx] = obj.Value
+
+            for v, btn in pairs(items) do
+                local on = o.Multi and obj.Value[v] or (obj.Value == v)
+                if profiles then
+                    local nameLbl = btn:FindFirstChild("NameLbl")
+                    if nameLbl then
+                        Tween(nameLbl, 0.12, { TextColor3 = on and T.Accent or T.Text })
+                    end
+                else
+                    local lbl = btn:FindFirstChildWhichIsA("TextLabel")
+                    if lbl then Tween(lbl, 0.12, { TextColor3 = on and T.Accent or T.SubText }) end
+                    local icon = btn:FindFirstChildWhichIsA("ImageLabel")
+                    if icon then Tween(icon, 0.12, { ImageColor3 = on and T.Accent or T.SubText }) end
+                end
+            end
+
+            if obj._updateLinks then obj:_updateLinks() end
+        end
+
+        local function build()
+            for _, b in pairs(items) do b:Destroy() end
+            items = {}
+            for i, v in ipairs(obj.Values) do
+                local btn = New("TextButton", {
+                    Text = "",
+                    Size = UDim2.new(1, 0, 0, itemHeight),
+                    BackgroundColor3 = TK.Element,
+                    BackgroundTransparency = 1,
+                    AutoButtonColor = false,
+                    ClipsDescendants = true,
+                    LayoutOrder = i,
+                }, listScroll)
+                Corner(btn, 5)
+
+                if profiles then
+                    local avatar = New("ImageLabel", {
+                        Name = "AvatarImg",
+                        BackgroundTransparency = 1,
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 8, 0.5, 0),
+                        Size = UDim2.fromOffset(32, 32),
+                        Image = "",
+                    }, btn)
+                    Corner(avatar, 16)
+                    Stroke(avatar, T.Stroke, 0.5)
+
+                    local nameLbl = Label(btn, valueLabel(v), 14, "Text")
+                    nameLbl.Name = "NameLbl"
+                    nameLbl.Position = UDim2.fromOffset(48, 5)
+                    nameLbl.Size = UDim2.new(1, -56, 0, 16)
+                    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+                    local userLbl = Label(btn, "", 12, Color3.fromRGB(120, 120, 120))
+                    userLbl.Name = "UserLbl"
+                    userLbl.Position = UDim2.fromOffset(48, 23)
+                    userLbl.Size = UDim2.new(1, -56, 0, 14)
+                    userLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+                    local function applyInfo(info)
+                        if not avatar or not avatar.Parent then return end
+                        if info.Image then avatar.Image = info.Image end
+                        nameLbl.Text = info.DisplayName or info.Name or valueLabel(v)
+                        userLbl.Text = info.Name and ("@" .. info.Name) or ""
+                        local on = o.Multi and obj.Value[v] or (obj.Value == v)
+                        nameLbl.TextColor3 = on and T.Accent or T.Text
+                    end
+
+                    local cached = Library:GetProfile(v)
+                    if cached then
+                        applyInfo(cached)
+                    else
+                        FetchProfile(v, function(info)
+                            applyInfo(info)
+                            if not o.Multi and obj.Value == v then
+                                task.defer(refresh)
+                            end
+                        end)
+                    end
+                else
+                    local iconOffset = 8
+                    if o.ValueImages and o.ValueImages[v] then
+                        local iconImg = New("ImageLabel", {
+                            BackgroundTransparency = 1,
+                            Position = UDim2.new(0, 8, 0.5, 0),
+                            AnchorPoint = Vector2.new(0, 0.5),
+                            Size = UDim2.fromOffset(16, 16),
+                            ImageColor3 = TK.SubText,
+                        }, btn)
+                        if Library:ApplyIcon(iconImg, o.ValueImages[v]) then
+                            iconOffset = 32
+                        else
+                            iconImg:Destroy()
+                        end
+                    end
+
+                    local lbl = Label(btn, tostring(v), 14, "SubText")
+                    lbl.Position = UDim2.fromOffset(iconOffset, 0)
+                    lbl.Size = UDim2.new(1, -iconOffset - 8, 1, 0)
+                    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                end
+
+                Connect(btn.MouseEnter, function() Tween(btn, 0.1, { BackgroundTransparency = 0.55 }) end)
+                Connect(btn.MouseLeave, function() Tween(btn, 0.1, { BackgroundTransparency = 1 }) end)
+                Connect(btn.MouseButton1Click, function()
+                    if o.Multi then
+                        obj.Value[v] = not obj.Value[v] or nil
+                    else
+                        obj.Value = v
+                        state.close()
+                    end
+                    refresh()
+                    emit(obj, o, snapshot())
+                end)
+                items[v] = btn
+            end
+            if state.open then
+                listWrap.Size = UDim2.new(1, 0, 0, computeListHeight())
+            end
+            refresh()
+        end
+
+        function obj:SetValues(newValues)
+            obj.Values = newValues
+            if not o.Multi then
+                local found = false
+                for _, v in ipairs(newValues) do
+                    if v == obj.Value then found = true break end
+                end
+                if not found then
+                    obj.Value = newValues[1]
+                    Library.Flags[idx] = obj.Value
+                end
+            end
+            build()
+        end
+
+        function obj:SetValue(v, silent)
+            if o.Multi then
+                obj.Value = {}
+                if type(v) == "table" then
+                    for k, on in pairs(v) do
+                        if on then
+                            if type(k) == "number" then obj.Value[on] = true
+                            else obj.Value[k] = true end
+                        end
+                    end
+                end
+            else
+                local found = false
+                for _, val in ipairs(obj.Values) do
+                    if typeof(val) == "table" then
+                        local valId = val.UserId or val.Id or val.userId or val.id
+                        local vId = (type(v) == "table") and (v.UserId or v.Id or v.userId or v.id) or v
+                        if valId and vId and tostring(valId) == tostring(vId) then
+                            obj.Value = val
+                            found = true
+                            break
+                        elseif val.Name and val.Name == v then
+                            obj.Value = val
+                            found = true
+                            break
+                        end
+                    elseif val == v then
+                        obj.Value = val
+                        found = true
+                        break
+                    end
+                end
+                if not found then
+                    obj.Value = v
+                end
+            end
+            if profiles and not o.Multi and not Library:GetProfile(obj.Value) then
+                FetchProfile(obj.Value, function()
+                    if obj.Value == v then task.defer(refresh) end
+                end)
+            end
+            refresh()
+            if not silent then emit(obj, o, snapshot()) end
+        end
+
+        Connect(head.MouseButton1Click, function()
+            if state.open then
+                state.close()
+            else
+                for _, d in ipairs(Library._dropdowns) do
+                    if d ~= state then d.close() end
+                end
+                state.open = true
+                listWrap.Size = UDim2.new(1, 0, 0, computeListHeight())
+                listWrap.Visible = true
+                listScale.Scale = 0.96
+                Tween(arrow, 0.18, { Rotation = 180 })
+                Tween(listScale, 0.18, { Scale = 1 }, Enum.EasingStyle.Quint)
+            end
+        end)
+
+        build()
+        Library:OnTheme(refresh)
+        reg(idx, obj)
+        obj.Container = row
+        return obj
+    end
+
+    function api:AddKeybind(idx, o)
+        o = o or {}
+        local obj = { Value = o.Default or Enum.KeyCode.Unknown, Type = "Keybind" }
+        attachCallbacks(obj)
+
+        local row = New("TextButton", {
+            Text = "",
+            Size = UDim2.new(1, 0, 0, 36),
+            BackgroundColor3 = TK.Group,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+        }, holder)
+        RowHover(row)
+
+        local l = Label(row, o.Text or idx, 14, "Text")
+        l.Position = UDim2.fromOffset(6, 0)
+        l.Size = UDim2.new(0.55, 0, 1, 0)
+
+        local keyBtn = New("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.fromOffset(96, 24),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+            Text = "None",
+            TextSize = 13,
+            TextColor3 = TK.SubText,
+            TextTransparency = Library.TextTransparency or 0,
+            Font = T.Font,
+            AutoButtonColor = false,
+        }, row)
+        Corner(keyBtn, 8)
+        Stroke(keyBtn, T.Stroke, 0.5)
+
+        local listening = false
+        local function refreshText()
+            if typeof(obj.Value) == "EnumItem" then
+                keyBtn.Text = (obj.Value == Enum.KeyCode.Unknown) and "None" or obj.Value.Name
+                keyBtn.TextColor3 = (obj.Value == Enum.KeyCode.Unknown) and T.SubText or T.Text
+            else
+                keyBtn.Text = tostring(obj.Value)
+                keyBtn.TextColor3 = T.Text
+            end
+        end
+        Library:OnTheme(function()
+            if not listening then refreshText() end
+        end)
+
+        local function stopListening(resetText)
+            listening = false
+            Library._listening = false
+            Library._listeningStart = nil
+            if resetText then refreshText() end
+        end
+
+        function obj:SetValue(v, silent)
+            obj.Value = v
+            Library.Flags[idx] = v
+            refreshText()
+            if not silent then emit(obj, o, v) end
+            if idx == "MenuKeybind" and typeof(v) == "EnumItem" and v ~= Enum.KeyCode.Unknown then
+                for _, w in ipairs(Library.Windows) do
+                    if w.ToggleKey ~= nil then w.ToggleKey = v end
+                    if w._win and w._win.ToggleKey ~= nil then w._win.ToggleKey = v end
+                end
+            end
+        end
+
+        Connect(keyBtn.MouseButton1Click, function()
+            listening = true
+            Library._listening = true
+            Library._listeningStart = tick()
+            keyBtn.Text = "..."
+            keyBtn.TextColor3 = T.Accent
+        end)
+
+        Connect(UIS.InputBegan, function(input, gameProcessed)
+            if not listening then return end
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                local mp = UIS:GetMouseLocation()
+                if not InRect(keyBtn, mp) then stopListening(true) end
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if input.KeyCode == Enum.KeyCode.Escape then
+                stopListening(true)
+                return
+            end
+            if gameProcessed then return end
+            if isBlacklistedKey(input.KeyCode) then
+                stopListening(true)
+                return
+            end
+            stopListening(false)
+            obj:SetValue(input.KeyCode)
+        end)
+
+        Connect(UIS.InputBegan, function(input, gameProcessed)
+            if gameProcessed or listening or Library._listening then return end
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            if obj.Value == Enum.KeyCode.Unknown then return end
+            if input.KeyCode == obj.Value then
+                if type(o.OnPressed) == "function" then safeCall(o.OnPressed) end
+                emit(obj, o, obj.Value)
+            end
+        end)
+
+        reg(idx, obj)
+        obj:SetValue(obj.Value, true)
+        obj.Container = row
+        return obj
+    end
+
+    function api:AddInput(idx, o)
+        o = o or {}
+        local obj = { Value = tostring(o.Default or ""), Type = "Input" }
+        attachCallbacks(obj)
+
+        local row = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+        }, holder)
+        List(row, 4)
+
+        local titleLbl = Label(row, o.Text or idx, 14, "Text")
+        titleLbl.Size = UDim2.new(1, 0, 0, 16)
+        titleLbl.LayoutOrder = 1
+
+        local inputWrap = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 34),
+            BackgroundColor3 = TK.Element,
+            BackgroundTransparency = TK.ElementTransparency,
+            ClipsDescendants = true,
+            LayoutOrder = 2,
+        }, row)
+        Corner(inputWrap, 10)
+        Stroke(inputWrap, T.Stroke, 0.55)
+
+        local box = New("TextBox", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Text = obj.Value,
+            PlaceholderText = o.Placeholder or "Type here...",
+            PlaceholderColor3 = TK.SubText,
+            TextColor3 = TK.Text,
+            TextTransparency = Library.TextTransparency or 0,
+            TextSize = 14,
+            Font = T.Font,
+            ClearTextOnFocus = false,
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }, inputWrap)
+        Pad(box, 10, 0, 10, 0)
+
+        obj.Box = box
+
+        function obj:SetValue(v, silent)
+            local str = tostring(v or "")
+            obj.Value = str
+            if box.Text ~= str then box.Text = str end
+            Library.Flags[idx] = str
+            if not silent then emit(obj, o, str) end
+        end
+
+        function obj:ConnectLabel(target)
+            applyTextToTarget(target, obj.Value)
+            obj:OnChanged(function(v) applyTextToTarget(target, v) end)
+            return obj
+        end
+
+        Connect(box:GetPropertyChangedSignal("Text"), function()
+            obj.Value = box.Text
+            Library.Flags[idx] = obj.Value
+            for _, fn in ipairs(obj._listeners or {}) do
+                safeCall(fn, obj.Value)
+            end
+        end)
+
+        Connect(box.FocusLost, function()
+            if box.Text ~= obj.Value then obj:SetValue(box.Text) end
+        end)
+
+        reg(idx, obj)
+        obj.Container = row
+        return obj
+    end
+
+    return api
+end
+
+function Library:AddWindow(cfg)
+    cfg = cfg or {}
+    local toggleKey = cfg.ToggleKey or Enum.KeyCode.RightShift
+    if type(toggleKey) == "string" then
+        toggleKey = Enum.KeyCode[toggleKey] or Enum.KeyCode.RightShift
+    end
+
+    Library._imageBg = cfg.BackgroundImage and true or nil
+    Library.TextTransparency = cfg.BackgroundImage and 0.3 or 0
+    Library.BackgroundTransparency = cfg.BackgroundImage and 0.5 or (T.BgTransparency or 0)
+    Library.ElementTransparency = cfg.BackgroundImage and 0.5 or (T.ElementTransparency or 0)
+
+    local Win = {
+        Tabs = {},
+        Title = cfg.Title or "UILib",
+        ToggleKey = toggleKey,
+        Visible = true,
+    }
+
+    local gui = New("ScreenGui", {
+        Name = "UILib",
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = 100,
+        IgnoreGuiInset = true,
+    }, GuiParent())
+    Win.Gui = gui
+
+    local popGui = New("ScreenGui", {
+        Name = "UILibPopouts",
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = 110,
+        IgnoreGuiInset = true,
+    }, GuiParent())
+    Win.PopGui = popGui
+
+    local main = New("Frame", {
+        Name = "MainFrame",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(720, 520),
+        BackgroundColor3 = T.BackgroundGradient and Color3.new(1,1,1) or T.Bg,
+        BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
+        ClipsDescendants = false,
+    }, gui)
+    Corner(main, 18)
+    Stroke(main, T.Stroke, 0.45)
+    Win.Main = main
+
+    local mainScale = New("UIScale", { Scale = 1 }, main)
+    local dpiScale = 1
+    local toggleGen = 0
+
+    if cfg.BackgroundImage then
+        local bgFrame = New("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            ClipsDescendants = true,
+            ZIndex = 0,
+        }, main)
+        Corner(bgFrame, 10)
+        local bgImage = New("ImageLabel", {
+            Name = "BackgroundImage",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Image = "",
+            ImageTransparency = cfg.BackgroundImageTransparency or 0.3,
+            ZIndex = 0,
+            ScaleType = Enum.ScaleType.Crop,
+        }, bgFrame)
+        Library:ApplyIcon(bgImage, cfg.BackgroundImage)
+        if cfg.BackgroundImage:match("^rbxassetid://") or cfg.BackgroundImage:match("^http") or cfg.BackgroundImage:match("^rbxasset://") then
+            bgImage.ImageRectOffset = Vector2.zero
+            bgImage.ImageRectSize = Vector2.zero
+        end
+    end
+
+    if T.BackgroundGradient then
+        New("UIGradient", T.BackgroundGradient, main)
+    end
+
+    Library:_ApplyGlassShine(Win)
+
+    if T.FallingEmojis then
+        local bgFrame = New("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            ClipsDescendants = true,
+            ZIndex = 0,
+        }, main)
+        Corner(bgFrame, 10)
+
+        local iconNames = {"snowflake", "gift", "tree-pine", "snowman", "star", "sparkles"}
+        local particles = {}
+
+        local lanes = {}
+        for i = 1, 40 do
+            table.insert(lanes, i / 40)
+        end
+        for i = #lanes, 2, -1 do
+            local j = math.random(i)
+            lanes[i], lanes[j] = lanes[j], lanes[i]
+        end
+
+        for i = 1, 25 do
+            local xPos = lanes[i]
+            local iconName = iconNames[math.random(1, #iconNames)]
+            local size = math.random(12, 16)
+            local lbl = New("ImageLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(size, size),
+                ImageColor3 = Color3.fromRGB(255, 255, 255),
+                ImageTransparency = math.random(40, 70) / 100,
+                Position = UDim2.fromScale(xPos, math.random(-100, 100) / 100),
+                Rotation = math.random(0, 360),
+                ZIndex = 0,
+            }, bgFrame)
+            Library:ApplyIcon(lbl, iconName)
+
+            table.insert(particles, {
+                label = lbl,
+                y = lbl.Position.Y.Scale,
+                x = xPos,
+                speed = math.random(3, 7) / 100,
+                rotSpeed = math.random(-2, 2) / 10,
+            })
+        end
+
+        Connect(RunService.RenderStepped, function(dt)
+            for _, p in ipairs(particles) do
+                local lbl = p.label
+                if lbl and lbl.Parent then
+                    p.y = p.y + p.speed * dt
+                    if p.y > 1.1 then
+                        p.y = -0.1
+                        lbl.Rotation = math.random(0, 360)
+                        p.speed = math.random(3, 7) / 100
+                    else
+                        lbl.Rotation = lbl.Rotation + p.rotSpeed
+                    end
+                    lbl.Position = UDim2.fromScale(p.x, p.y)
+                end
+            end
+        end)
+    end
+
+    local topBar = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 52),
+        Position = UDim2.fromOffset(0, -64),
+        BackgroundTransparency = 1,
+    }, main)
+
+    local titlePill = New("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        Size = UDim2.fromOffset(0, 44),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
+        ClipsDescendants = true,
+    }, topBar)
+    Corner(titlePill, 14)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, titlePill)
+    Pad(titlePill, 12, 0, 14, 0)
+
+    if T.SantaHat then
+        New("ImageLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 1),
+            Position = UDim2.new(0, 16, 0.5, -22),
+            Size = UDim2.fromOffset(40, 40),
+            Image = "rbxassetid://13119488120",
+            Rotation = -15,
+            ZIndex = 5,
+        }, topBar)
+    end
+
+    local titleLayout = List(titlePill, 8, Enum.FillDirection.Horizontal)
+    titleLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    if cfg.Icon and cfg.Icon ~= "" then
+        local iconImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(25, 25),
+            ImageColor3 = T.Text,
+            LayoutOrder = 1,
+        }, titlePill)
+        if not Library:ApplyIcon(iconImg, cfg.Icon) then
+            iconImg:Destroy()
+        end
+    end
+
+    local titleTxt = Label(titlePill, Win.Title, 16, T.Text, T.FontTitle or Enum.Font.Gotham)
+    titleTxt.Size = UDim2.fromOffset(0, 18)
+    titleTxt.AutomaticSize = Enum.AutomaticSize.X
+    titleTxt.TextXAlignment = Enum.TextXAlignment.Left
+    titleTxt.TextYAlignment = Enum.TextYAlignment.Center
+    titleTxt.LayoutOrder = 2
+
+    local divider = New("Frame", {
+        Position = UDim2.fromOffset(0, 12),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = TK.DividerTransparency,
+    }, topBar)
+
+    local function updateDivider()
+        local s = mainScale.Scale
+        local x = math.floor(titlePill.AbsoluteSize.X / s + 0.5) + 12
+        divider.Position = UDim2.fromOffset(x, 12)
+    end
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateDivider)
+    task.defer(updateDivider)
+
+    local tabList = New("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromOffset(400, 44),
+        CanvasSize = UDim2.new(0, 0, 1, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.X,
+        ScrollingDirection = Enum.ScrollingDirection.X,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = TK.SubText,
+        ScrollBarImageTransparency = 0.5,
+        ClipsDescendants = true,
+        ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+        ScrollingEnabled = true,
+        Active = true,
+    }, topBar)
+    local tabLayout = List(tabList, 6, Enum.FillDirection.Horizontal)
+    tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local function updateTabListPos()
+        local s = mainScale.Scale
+        tabList.Position = UDim2.fromOffset(titlePill.AbsoluteSize.X / s + 24, 0)
+    end
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabListPos)
+    task.defer(updateTabListPos)
+
+    Connect(UIS.InputChanged, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+        local mousePos = UIS:GetMouseLocation()
+        if not InRect(tabList, mousePos) then return end
+        local maxX = math.max(0, tabLayout.AbsoluteContentSize.X - tabList.AbsoluteSize.X)
+        if maxX <= 0 then return end
+        local newX = math.clamp(tabList.CanvasPosition.X - input.Position.Z * 40, 0, maxX)
+        tabList.CanvasPosition = Vector2.new(newX, tabList.CanvasPosition.Y)
+    end)
+
+    local rightIcons = New("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.fromOffset(96, 44),
+        BackgroundTransparency = 1,
+    }, topBar)
+    local rightLayout = List(rightIcons, 6, Enum.FillDirection.Horizontal)
+    rightLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    rightLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local tabDivider = New("Frame", {
+        Position = UDim2.fromOffset(0, 12),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = TK.DividerTransparency,
+    }, topBar)
+
+    local function getTabBounds()
+        local s = mainScale.Scale
+        local leftEdge = titlePill.AbsoluteSize.X / s + 24
+        local rightIconsLeft = (rightIcons.AbsolutePosition.X - main.AbsolutePosition.X) / s
+        local maxTabsEnd = rightIconsLeft - 24
+        return leftEdge, math.max(leftEdge, maxTabsEnd)
+    end
+
+    local function updateTabListSize()
+        local leftEdge, maxTabsEnd = getTabBounds()
+        tabList.Size = UDim2.new(0, maxTabsEnd - leftEdge, 1, 0)
+    end
+    Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
+    Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabListSize)
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabListSize)
+    task.defer(updateTabListSize)
+
+    local function updateTabDivider()
+        local s = mainScale.Scale
+        local rightIconsLeft = (rightIcons.AbsolutePosition.X - main.AbsolutePosition.X) / s
+        local x = math.floor(rightIconsLeft - 12 + 0.5)
+        tabDivider.Position = UDim2.fromOffset(x, 12)
+    end
+    Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
+    Connect(main:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
+    Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateTabDivider)
+    task.defer(updateTabDivider)
+
+    local bellBlock = New("TextButton", {
+        Size = UDim2.fromOffset(42, 42),
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
+        Text = "",
+        AutoButtonColor = false,
+    }, rightIcons)
+    Corner(bellBlock, 12)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, bellBlock)
+    local bellImg = New("ImageLabel", {
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(25, 25),
+        ImageColor3 = T.Text,
+    }, bellBlock)
+    Library:ApplyIcon(bellImg, "bell-ring")
+
+    local closeBtn = New("TextButton", {
+        Size = UDim2.fromOffset(42, 42),
+        BackgroundColor3 = T.Group,
+        BackgroundTransparency = T.BgTransparency,
+        Text = "",
+        AutoButtonColor = false,
+    }, rightIcons)
+    Corner(closeBtn, 12)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, closeBtn)
+    local closeImg = New("ImageLabel", {
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(25, 25),
+        ImageColor3 = T.SubText,
+    }, closeBtn)
+    Library:ApplyIcon(closeImg, "x")
+
+    local confirmOverlay = New("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 100,
+    }, main)
+    Corner(confirmOverlay, 18)
+
+    local confirmBox = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(280, 130),
+        BackgroundColor3 = TK.Panel,
+        BackgroundTransparency = 1,
+        ZIndex = 101,
+    }, confirmOverlay)
+    Corner(confirmBox, 14)
+    Stroke(confirmBox, T.Stroke, 0.3)
+
+    local confirmTitle = Label(confirmBox, "Close the UI?", 15, "Text", T.FontTitle)
+    confirmTitle.Position = UDim2.fromOffset(12, 20)
+    confirmTitle.Size = UDim2.new(1, -24, 0, 20)
+    confirmTitle.TextXAlignment = Enum.TextXAlignment.Center
+    confirmTitle.ZIndex = 102
+
+    local confirmSub = Label(confirmBox, "This will unload all features and close the interface.", 12, "SubText")
+    confirmSub.Position = UDim2.fromOffset(12, 44)
+    confirmSub.Size = UDim2.new(1, -24, 0, 32)
+    confirmSub.TextXAlignment = Enum.TextXAlignment.Center
+    confirmSub.TextWrapped = true
+    confirmSub.ZIndex = 102
+
+    local btnRow = New("Frame", {
+        Position = UDim2.fromOffset(12, 86),
+        Size = UDim2.new(1, -24, 0, 32),
+        BackgroundTransparency = 1,
+        ZIndex = 102,
+    }, confirmBox)
+    local btnList = List(btnRow, 10, Enum.FillDirection.Horizontal)
+    btnList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    btnList.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local yesBtn = New("TextButton", {
+        Size = UDim2.fromOffset(100, 32),
+        BackgroundColor3 = TK.Element,
+        BackgroundTransparency = TK.ElementTransparency,
+        Text = "Yes",
+        TextSize = 14,
+        TextColor3 = TK.Text,
+        TextTransparency = Library.TextTransparency,
+        Font = T.Font,
+        AutoButtonColor = false,
+        ZIndex = 103,
+    }, btnRow)
+    Corner(yesBtn, 10)
+    Stroke(yesBtn, T.Stroke, 0.4)
+    Connect(yesBtn.MouseEnter, function() Tween(yesBtn, 0.12, { BackgroundColor3 = T.Hover }) end)
+    Connect(yesBtn.MouseLeave, function() Tween(yesBtn, 0.12, { BackgroundColor3 = T.Element }) end)
+
+    local noBtn = New("TextButton", {
+        Size = UDim2.fromOffset(100, 32),
+        BackgroundColor3 = TK.Element,
+        BackgroundTransparency = TK.ElementTransparency,
+        Text = "No",
+        TextSize = 14,
+        TextColor3 = TK.Text,
+        TextTransparency = Library.TextTransparency,
+        Font = T.Font,
+        AutoButtonColor = false,
+        ZIndex = 103,
+    }, btnRow)
+    Corner(noBtn, 10)
+    Stroke(noBtn, T.Stroke, 0.4)
+    Connect(noBtn.MouseEnter, function() Tween(noBtn, 0.12, { BackgroundColor3 = T.Hover }) end)
+    Connect(noBtn.MouseLeave, function() Tween(noBtn, 0.12, { BackgroundColor3 = T.Element }) end)
+
+    local function showConfirm(show)
+        if show then
+            confirmOverlay.Visible = true
+            confirmOverlay.BackgroundTransparency = 1
+            confirmBox.BackgroundTransparency = 1
+            confirmBox.Size = UDim2.fromOffset(260, 120)
+            Tween(confirmOverlay, 0.22, { BackgroundTransparency = 0.45 })
+            Tween(confirmBox, 0.28, {
+                BackgroundTransparency = T.GroupTransparency or 0.7,
+                Size = UDim2.fromOffset(280, 130),
+            })
+        else
+            Tween(confirmOverlay, 0.2, { BackgroundTransparency = 1 })
+            Tween(confirmBox, 0.2, {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(260, 120),
+            })
+            task.delay(0.22, function()
+                if confirmOverlay.BackgroundTransparency >= 0.99 then
+                    confirmOverlay.Visible = false
+                end
+            end)
+        end
+    end
+
+    Connect(closeBtn.MouseButton1Click, function()
+        showConfirm(true)
+    end)
+    Connect(yesBtn.MouseButton1Click, function()
+        Library:Unload()
+    end)
+    Connect(noBtn.MouseButton1Click, function()
+        showConfirm(false)
+    end)
+
+    local content = New("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(14, 14),
+        Size = UDim2.new(1, -28, 1, -52),
+    }, main)
+
+    local contentBg = New("Frame", {
+        BackgroundColor3 = TK.Panel,
+        BackgroundTransparency = TK.GroupTransparency,
+        Size = UDim2.fromScale(1, 1),
+    }, content)
+    Corner(contentBg, 16)
+
+    local pages = New("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(8, 8),
+        Size = UDim2.new(1, -16, 1, -16),
+    }, contentBg)
+
+    local notifyViewer = New("Frame", {
+        Name = "NotifyViewer",
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = T.Bg,
+        BackgroundTransparency = T.BgTransparency,
+        Visible = false,
+        ZIndex = 10,
+    }, main)
+    Corner(notifyViewer, 18)
+    New("UIStroke", {
+        Color = T.Stroke,
+        Transparency = 0.45,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 1,
+    }, notifyViewer)
+
+    local nvHeader = New("Frame", {
+        Size = UDim2.new(1, 0, 0, 52),
+        BackgroundTransparency = 1,
+        ZIndex = 11,
+    }, notifyViewer)
+
+    local nvTitle = Label(nvHeader, "Notify Viewer", 16, T.Text, T.FontTitle)
+    nvTitle.Position = UDim2.fromOffset(16, 0)
+    nvTitle.Size = UDim2.new(1, -60, 1, 0)
+
+    local nvClose = New("TextButton", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -16, 0.5, 0),
+        Size = UDim2.fromOffset(24, 24),
+        BackgroundTransparency = 1,
+        Text = "",
+        ZIndex = 12,
+    }, nvHeader)
+    local nvCloseIcon = New("ImageLabel", {
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(34, 34),
+        ImageColor3 = T.SubText,
+        ZIndex = 12,
+    }, nvClose)
+
+    local nvCloseDivider = New("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -52, 0.5, 0),
+        Size = UDim2.fromOffset(1, 28),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = TK.DividerTransparency,
+        ZIndex = 11,
+    }, nvHeader)
+
+    local function updateNvDivider()
+        local s = mainScale.Scale
+        local headerRightEdge = nvHeader.AbsolutePosition.X + nvHeader.AbsoluteSize.X
+        local offsetScreen = (nvClose.AbsolutePosition.X - 12 * s) - headerRightEdge
+        nvCloseDivider.Position = UDim2.new(1, offsetScreen / s, 0.5, 0)
+    end
+    Connect(nvClose:GetPropertyChangedSignal("AbsolutePosition"), updateNvDivider)
+    Connect(nvHeader:GetPropertyChangedSignal("AbsoluteSize"), updateNvDivider)
+    task.defer(updateNvDivider)
+    Library:ApplyIcon(nvCloseIcon, "x")
+
+    local nvDivider = New("Frame", {
+        Position = UDim2.fromOffset(0, 52),
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = TK.DividerTransparency,
+        ZIndex = 11,
+    }, notifyViewer)
+
+    local nvScroll = New("ScrollingFrame", {
+        Position = UDim2.fromOffset(0, 53),
+        Size = UDim2.new(1, 0, 1, -53),
+        BackgroundTransparency = 1,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ZIndex = 11,
+    }, notifyViewer)
+    List(nvScroll, 8)
+    Pad(nvScroll, 16, 8, 16, 16)
+
+    local function refreshNotifViewer()
+        for _, child in ipairs(nvScroll:GetChildren()) do
+            if child:IsA("GuiObject") then child:Destroy() end
+        end
+        for _, entry in ipairs(Library.Notifications) do
+            local item = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = T.Group,
+                BackgroundTransparency = T.ElementTransparency,
+                ZIndex = 12,
+            }, nvScroll)
+            Corner(item, 10)
+            New("UIStroke", {
+                Color = T.Stroke,
+                Transparency = 0.5,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                LineJoinMode = Enum.LineJoinMode.Round,
+                Thickness = 1,
+            }, item)
+            Pad(item, 10, 8, 10, 8)
+            List(item, 4)
+
+            local timeLbl = Label(item, entry.Time or "", 12, T.SubText)
+            timeLbl.Size = UDim2.new(1, 0, 0, 14)
+            timeLbl.ZIndex = 13
+
+            local textLbl = Label(item, entry.Text or "", 14, T.Text)
+            textLbl.Size = UDim2.new(1, 0, 0, 0)
+            textLbl.AutomaticSize = Enum.AutomaticSize.Y
+            textLbl.TextWrapped = true
+            textLbl.ZIndex = 13
+        end
+    end
+
+    Library._notifViewer = { Refresh = refreshNotifViewer }
+
+    function Win:ToggleNotifyViewer(state)
+        if state == nil then state = not notifyViewer.Visible end
+        notifyViewer.Visible = state
+        if state then
+            refreshNotifViewer()
+        end
+    end
+
+    Connect(nvClose.MouseButton1Click, function()
+        Win:ToggleNotifyViewer(false)
+    end)
+
+    Connect(bellBlock.MouseButton1Click, function()
+        Win:ToggleNotifyViewer()
+    end)
+
+    New("Frame", {
+        Name = "FooterDivider",
+        Position = UDim2.new(0, 14, 1, -32),
+        Size = UDim2.new(1, -28, 0, 1),
+        BackgroundColor3 = TK.Stroke,
+        BackgroundTransparency = TK.DividerTransparency,
+    }, main)
+
+    local footer = New("Frame", {
+        Name = "Footer",
+        Position = UDim2.new(0, 14, 1, -30),
+        Size = UDim2.new(1, -28, 0, 20),
+        BackgroundTransparency = 1,
+    }, main)
+    Win.Footer = footer
+
+    local footerLbl = Label(footer, "MLib by Weld (@cy6vx)", 12, "SubText", T.Font)
+    footerLbl.Size = UDim2.fromScale(1, 1)
+    footerLbl.TextXAlignment = Enum.TextXAlignment.Center
+    footerLbl.TextYAlignment = Enum.TextYAlignment.Center
+    footerLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    Win.FooterLabel = footerLbl
+
+    local Lighting = game:GetService("Lighting")
+    local blurEffect = Lighting:FindFirstChild("UILibBlur")
+    if not blurEffect then
+        blurEffect = Instance.new("BlurEffect")
+        blurEffect.Name = "UILibBlur"
+        blurEffect.Size = 0
+        blurEffect.Parent = Lighting
+    end
+
+    Connect(mainScale:GetPropertyChangedSignal("Scale"), function()
+        task.defer(function()
+            updateDivider()
+            updateTabListPos()
+            updateTabListSize()
+            updateTabDivider()
+            updateNvDivider()
+        end)
+    end)
+
+    function Win:SetDPIScale(scale)
+        dpiScale = math.clamp(tonumber(scale) or 1, 0.2, 3)
+        if Win.Visible then
+            mainScale.Scale = dpiScale
+        end
+    end
+
+    function Win:Toggle(state)
+        toggleGen = toggleGen + 1
+        local gen = toggleGen
+        if state == nil then state = not Win.Visible end
+
+        local wasAnyVisible = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then wasAnyVisible = true break end
+        end
+
+        Win.Visible = state
+
+        local anyVisibleNow = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then anyVisibleNow = true break end
+        end
+
+        if state then
+            if not wasAnyVisible and anyVisibleNow and Library._cursorWasEnabled then
+                Library:SetCustomCursor(true)
+            end
+            main.Visible = true
+            popGui.Enabled = true
+            mainScale.Scale = dpiScale * 0.92
+            main.BackgroundTransparency = 1
+            Tween(mainScale, 0.35, { Scale = dpiScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(main, 0.35, { BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(blurEffect, 0.4, { Size = 12 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        else
+            Library:CloseActivePicker()
+            Tween(mainScale, 0.28, { Scale = dpiScale * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(main, 0.28, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(blurEffect, 0.3, { Size = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            task.delay(0.3, function()
+                if gen == toggleGen and not Win.Visible then
+                    main.Visible = false
+                    popGui.Enabled = false
+                end
+            end)
+
+            if wasAnyVisible and not anyVisibleNow then
+                Library._cursorWasEnabled = Library._cursorEnabled
+                if Library._cursorEnabled then
+                    Library:SetCustomCursor(false)
+                end
+            end
+        end
+    end
+
+    Connect(UIS.InputBegan, function(input, gameProcessed)
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if input.KeyCode ~= Win.ToggleKey then return end
+        if Library._listening then
+            if Library._listeningStart and (tick() - Library._listeningStart) > 15 then
+                Library._listening = false
+                Library._listeningStart = nil
+            else
+                return
+            end
+        end
+        Win:Toggle()
+    end)
+
+    local dragging, dragStart, startPos = false, nil, nil
+    Connect(topBar.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = main.Position
+        end
+    end)
+    Connect(UIS.InputChanged, function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    Connect(UIS.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    function Win:Select(tab)
+        for _, t in ipairs(Win.Tabs) do
+            local active = (t == tab)
+            t.Page.Visible = active
+            Tween(t.Btn, 0.18, { BackgroundColor3 = active and T.Group or T.Bg })
+            Tween(t.Img, 0.18, { ImageColor3 = active and T.Text or T.SubText })
+        end
+        Win.Current = tab
+    end
+
+    Library:OnTheme(function()
+        if Win.Current then Win:Select(Win.Current) end
+    end)
+
+    function Win:AddTab(name, icon)
+        local Tab = { Name = name, Groups = {}, Tabboxes = {} }
+
+        local btn = New("TextButton", {
+            Text = "",
+            Size = UDim2.fromOffset(42, 42),
+            BackgroundColor3 = T.Bg,
+            BackgroundTransparency = T.BgTransparency,
+            AutoButtonColor = false,
+            LayoutOrder = #Win.Tabs + 1,
+        }, tabList)
+        Corner(btn, 12)
+        New("UIStroke", {
+            Color = T.Stroke,
+            Transparency = 0.5,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+            LineJoinMode = Enum.LineJoinMode.Round,
+            Thickness = 1,
+        }, btn)
+
+        local img = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(25, 25),
+            ImageColor3 = T.SubText,
+        }, btn)
+        if icon then Library:ApplyIcon(img, icon) end
+
+        local page = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Visible = false,
+        }, pages)
+
+        local function makeColumn(pos, size)
+            local scroller = New("ScrollingFrame", {
+                BackgroundTransparency = 1,
+                Position = pos,
+                Size = size,
+                ScrollBarThickness = 3,
+                ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+                CanvasSize = UDim2.new(),
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                ScrollingDirection = Enum.ScrollingDirection.Y,
+            }, page)
+            List(scroller, 12)
+            Pad(scroller, 2, 2, 8, 14)
+            return scroller
+        end
+
+        Tab.Cols = {
+            Left = makeColumn(UDim2.fromOffset(0, 0), UDim2.new(0.5, -8, 1, 0)),
+            Right = makeColumn(UDim2.new(0.5, 8, 0, 0), UDim2.new(0.5, -8, 1, 0)),
+        }
+        Tab.Btn, Tab.Img, Tab.Page = btn, img, page
+
+        Connect(btn.MouseButton1Click, function() Win:Select(Tab) end)
+        table.insert(Win.Tabs, Tab)
+        if #Win.Tabs == 1 then Win:Select(Tab) end
+
+        local function reg(idx, obj)
+            if idx then
+                Library.Options[idx] = obj
+                Library.Flags[idx] = obj.Value
+            end
+        end
+
+        function Tab:AddGroup(title, side, icon)
+            side = side or "Left"
+            local Group = {}
+            local column = Tab.Cols[side]
+
+            local box = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = TK.Group,
+                BackgroundTransparency = TK.GroupTransparency,
+                LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
+            }, column)
+            Corner(box, 14)
+            Stroke(box, nil, 0.5)
+            List(box, 0)
+
+            local header = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 42),
+                BackgroundTransparency = 1,
+                LayoutOrder = 1,
+            }, box)
+
+            local pill = New("Frame", {
+                Position = UDim2.fromOffset(6, 6),
+                Size = UDim2.new(1, -12, 0, 30),
+                BackgroundColor3 = TK.Element,
+                BackgroundTransparency = TK.ElementTransparency,
+            }, header)
+            Corner(pill, 10)
+
+            local iconOffset = 10
+            if icon then
+                local iconImg = New("ImageLabel", {
+                    BackgroundTransparency = 1,
+                    AnchorPoint = Vector2.new(0, 0.5),
+                    Position = UDim2.new(0, 10, 0.5, 0),
+                    Size = UDim2.fromOffset(16, 16),
+                    ImageColor3 = TK.Text,
+                }, pill)
+                if Library:ApplyIcon(iconImg, icon) then
+                    iconOffset = 34
+                else
+                    iconImg:Destroy()
+                end
+            end
+
+            local titleLabel = Label(pill, title, 15, "Text", T.FontTitle or Enum.Font.Gotham)
+            titleLabel.Position = UDim2.fromOffset(iconOffset, 0)
+            titleLabel.Size = UDim2.new(1, -iconOffset - 62, 1, 0)
+
+            local popBtn = New("ImageButton", {
+                BackgroundTransparency = 1,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -34, 0.5, 0),
+                Size = UDim2.fromOffset(16, 16),
+                ImageColor3 = TK.SubText,
+                AutoButtonColor = false,
+            }, pill)
+            Library:ApplyIcon(popBtn, "external-link")
+
+            local minBtn = New("ImageButton", {
+                BackgroundTransparency = 1,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -10, 0.5, 0),
+                Size = UDim2.fromOffset(16, 16),
+                ImageColor3 = TK.SubText,
+                AutoButtonColor = false,
+            }, pill)
+            Library:ApplyIcon(minBtn, "chevron-down")
+
+            local holder = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = 2,
+            }, box)
+            List(holder, 6)
+            Pad(holder, 10, 2, 10, 12)
+
+            local popped = false
+            local minimized = false
+            local boxWidth = nil
+
+            local function getBoxWidth()
+                if boxWidth and boxWidth > 1 then return boxWidth end
+                local w = box.AbsoluteSize.X
+                if w > 1 then
+                    boxWidth = w
+                end
+                return boxWidth or 300
+            end
+
+            Connect(box:GetPropertyChangedSignal("AbsoluteSize"), function()
+                local w = box.AbsoluteSize.X
+                if w > 1 and not popped then
+                    boxWidth = w
+                end
+            end)
+
+            local function setMinimized(v)
+                minimized = v
+                holder.Visible = not v
+                Tween(minBtn, 0.18, { Rotation = v and -90 or 0 })
+            end
+
+            local function popOutAt(screenX, screenY, forcedWidth)
+                if popped then return end
+                popped = true
+                Library:CloseActivePicker()
+                local w = forcedWidth or getBoxWidth()
+                box.Parent = popGui
+                box.Size = UDim2.fromOffset(w, 0)
+                box.Position = UDim2.fromOffset(screenX, screenY)
+                Tween(popBtn, 0.15, { ImageColor3 = T.Accent })
+            end
+
+            local function popOut(absPos)
+                local px = (absPos and absPos.X) or 100
+                local py = (absPos and absPos.Y) or 100
+                popOutAt(px, py)
+            end
+
+            local function popIn()
+                if not popped then return end
+                popped = false
+                Library:CloseActivePicker()
+                box.Parent = column
+                box.Size = UDim2.new(1, 0, 0, 0)
+                box.Position = UDim2.new()
+                Tween(popBtn, 0.15, { ImageColor3 = T.SubText })
+            end
+
+            Library:OnTheme(function()
+                popBtn.ImageColor3 = popped and T.Accent or T.SubText
+            end)
+
+            Connect(minBtn.MouseButton1Click, function() setMinimized(not minimized) end)
+            Connect(popBtn.MouseButton1Click, function()
+                if popped then
+                    popIn()
+                else
+                    local p = box.AbsolutePosition
+                    popOutAt(p.X + 24, p.Y + 24)
+                end
+            end)
+
+            Connect(minBtn.MouseEnter, function() Tween(minBtn, 0.12, { ImageColor3 = T.Text }) end)
+            Connect(minBtn.MouseLeave, function() Tween(minBtn, 0.12, { ImageColor3 = T.SubText }) end)
+            Connect(popBtn.MouseEnter, function() Tween(popBtn, 0.12, { ImageColor3 = T.Text }) end)
+            Connect(popBtn.MouseLeave, function()
+                Tween(popBtn, 0.12, { ImageColor3 = popped and T.Accent or T.SubText })
+            end)
+
+            local pressing, pressMouse, grabOffset = false, nil, nil
+            Connect(pill.InputBegan, function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                    and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local mp = UIS:GetMouseLocation()
+                if InRect(popBtn, mp) or InRect(minBtn, mp) then return end
+                pressing = true
+                pressMouse = input.Position
+                grabOffset = Vector2.new(input.Position.X - box.AbsolutePosition.X, input.Position.Y - box.AbsolutePosition.Y)
+            end)
+            Connect(UIS.InputChanged, function(input)
+                if not pressing then return end
+                if input.UserInputType ~= Enum.UserInputType.MouseMovement
+                    and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local tx = input.Position.X - grabOffset.X
+                local ty = input.Position.Y - grabOffset.Y
+                if not popped then
+                    local d = input.Position - pressMouse
+                    if d.Magnitude < 80 then return end
+                    popOutAt(tx, ty, box.AbsoluteSize.X)
+                else
+                    box.Position = UDim2.fromOffset(tx, ty)
+                end
+            end)
+            Connect(UIS.InputEnded, function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1
+                    or input.UserInputType == Enum.UserInputType.Touch then
+                    pressing = false
+                end
+            end)
+
+            Group.Holder = box
+            Group.Container = holder
+
+            function Group:Minimize(state)
+                if state == nil then state = not minimized end
+                setMinimized(state)
+            end
+
+            function Group:SetPopped(state)
+                if state then
+                    local p = box.AbsolutePosition
+                    popOutAt(p.X + 24, p.Y + 24)
+                else
+                    popIn()
+                end
+            end
+
+            local stateKey = "Group_" .. tostring(Tab.Name or "Tab"):gsub("[^%w]", "") .. "_" .. tostring(title or "Group"):gsub("[^%w]", "") .. "_" .. side
+            local stateHolder = {
+                Type = "GroupState",
+                Value = false,
+                _getState = function()
+                    if popped then
+                        local pos = box.AbsolutePosition
+                        return { popped = true, x = pos.X, y = pos.Y }
+                    end
+                    return { popped = false }
+                end,
+                _setState = function(v)
+                    if type(v) == "table" and v.popped then
+                        local px = tonumber(v.x) or 100
+                        local py = tonumber(v.y) or 100
+                        local vp = workspace.CurrentCamera.ViewportSize
+                        px = math.clamp(px, 0, math.max(0, vp.X - 300))
+                        py = math.clamp(py, 0, math.max(0, vp.Y - 60))
+                        popOutAt(px, py)
+                    else
+                        if popped then popIn() end
+                    end
+                end,
+            }
+            function stateHolder:SetValue(v, silent)
+                self._setState(v)
+                self.Value = (type(v) == "table") and (v.popped or false) or false
+            end
+            Library.Options[stateKey] = stateHolder
+            Group.StateKey = stateKey
+
+            local elements = BuildElements(holder, reg)
+            for k, v in pairs(elements) do Group[k] = v end
+
+            table.insert(Tab.Groups, Group)
+            return Group
+        end
+
+        function Tab:AddTabbox(side)
+            side = side or "Left"
+            local Tabbox = { Tabs = {}, Active = nil }
+
+            local box = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = TK.Group,
+                BackgroundTransparency = TK.GroupTransparency,
+                ClipsDescendants = true,
+                LayoutOrder = #Tab.Groups + #Tab.Tabboxes + 1,
+            }, Tab.Cols[side])
+            Corner(box, 14)
+            Stroke(box, nil, 0.5)
+            List(box, 0)
+
+            local tabButtons = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundTransparency = 1,
+                LayoutOrder = 1,
+            }, box)
+            local btnLayout = List(tabButtons, 0, Enum.FillDirection.Horizontal)
+            btnLayout.HorizontalFlex = Enum.UIFlexAlignment.Fill
+
+            local boxDivider = New("Frame", {
+                Size = UDim2.new(1, 0, 0, 1),
+                BackgroundColor3 = TK.Stroke,
+                BackgroundTransparency = TK.DividerTransparency,
+                LayoutOrder = 2,
+            }, box)
+
+            local contentHolder = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = 3,
+            }, box)
+
+            function Tabbox:AddTab(name, icon)
+                local SubTab = { Name = name }
+
+                local btn = New("TextButton", {
+                    Text = "",
+                    Size = UDim2.new(1, 0, 1, 0),
+                    BackgroundColor3 = TK.Element,
+                    BackgroundTransparency = 0.5,
+                    AutoButtonColor = false,
+                    LayoutOrder = #Tabbox.Tabs + 1,
+                }, tabButtons)
+
+                local btnContent = New("Frame", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromScale(1, 1),
+                }, btn)
+                local bcLayout = List(btnContent, 6, Enum.FillDirection.Horizontal)
+                bcLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+                bcLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+                if icon then
+                    local ic = New("ImageLabel", {
+                        BackgroundTransparency = 1,
+                        Size = UDim2.fromOffset(14, 14),
+                        ImageColor3 = TK.SubText,
+                    }, btnContent)
+                    if Library:ApplyIcon(ic, icon) then
+                        SubTab.Icon = ic
+                    else
+                        ic:Destroy()
+                    end
+                end
+
+                local lbl = Label(btnContent, name, 13, "SubText")
+                lbl.Size = UDim2.fromOffset(0, 14)
+                lbl.AutomaticSize = Enum.AutomaticSize.X
+                SubTab.Label = lbl
+
+                local page = New("Frame", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    Visible = false,
+                }, contentHolder)
+                List(page, 6)
+                Pad(page, 10, 8, 10, 10)
+
+                SubTab.Btn = btn
+                SubTab.Page = page
+
+                local elements = BuildElements(page, reg)
+                for k, v in pairs(elements) do SubTab[k] = v end
+
+                function SubTab:Show()
+                    for _, t in ipairs(Tabbox.Tabs) do
+                        local on = (t == SubTab)
+                        t.Page.Visible = on
+                        Tween(t.Btn, 0.15, { BackgroundTransparency = on and 1 or 0.5 })
+                        if t.Label then Tween(t.Label, 0.15, { TextColor3 = on and T.Text or T.SubText }) end
+                        if t.Icon then Tween(t.Icon, 0.15, { ImageColor3 = on and T.Text or T.SubText }) end
+                    end
+                    Tabbox.Active = SubTab
+                end
+
+                Connect(btn.MouseButton1Click, function() SubTab:Show() end)
+
+                table.insert(Tabbox.Tabs, SubTab)
+                if #Tabbox.Tabs == 1 then SubTab:Show() end
+                return SubTab
+            end
+
+            Library:OnTheme(function()
+                if Tabbox.Active then Tabbox.Active:Show() end
+            end)
+
+            table.insert(Tab.Tabboxes, Tabbox)
+            return Tabbox
+        end
+
+        return Tab
+    end
+
+    function Win:AddSettingsTab(opts)
+        opts = opts or {}
+        local tab = Win:AddTab(opts.Name or "Settings", opts.Icon or "settings")
+        Library:BuildThemeSection(tab, "Left")
+        if Library.SaveManager then
+            Library.SaveManager:BuildConfigSection(tab, "Right")
+        end
+        return tab
+    end
+
+    table.insert(Library.Windows, Win)
+    Win:Toggle(true)
+    return Win
+end
+
+local function stripCfg(name)
+    return (tostring(name or ""):gsub("%.cfg$", ""))
+end
+
+local SaveManager = {}
+SaveManager.Folder = "UILib/configs"
+SaveManager.IgnoreList = { ConfigList = true, ConfigNameInput = true }
+SaveManager._selected = nil
+
+local function ensureFolder(path)
+    if not makefolder then return end
+    local current = ""
+    for part in string.gmatch(path, "[^/]+") do
+        current = current == "" and part or (current .. "/" .. part)
+        if isfolder then
+            if not isfolder(current) then pcall(makefolder, current) end
+        else
+            pcall(makefolder, current)
+        end
+    end
+end
+
+function SaveManager:SetFolder(folder)
+    self.Folder = folder or "UILib/configs"
+    ensureFolder(self.Folder)
+end
+
+function SaveManager:Ignore(key) self.IgnoreList[key] = true end
+function SaveManager:Unignore(key) self.IgnoreList[key] = nil end
+function SaveManager:SetIgnoreIndexes(indexes)
+    for _, idx in ipairs(indexes or {}) do self.IgnoreList[idx] = true end
+end
+
+local function serializeValue(opt)
+    local t = opt.Type
+    if t == "Toggle" then return opt.Value and true or false
+    elseif t == "Slider" then return tonumber(opt.Value) or 0
+    elseif t == "Input" then
+        if opt.Box and opt.Box.Parent then return opt.Box.Text end
+        return tostring(opt.Value or "")
+    elseif t == "Keybind" then
+        if typeof(opt.Value) == "EnumItem" then return opt.Value.Name end
+        return tostring(opt.Value)
+    elseif t == "Dropdown" then
+        local v = opt.Value
+        if opt.Multi then
+            local list = {}
+            if type(v) == "table" then
+                for k, on in pairs(v) do
+                    if on then
+                        if typeof(k) == "Instance" then table.insert(list, k.Name)
+                        elseif typeof(k) == "EnumItem" then table.insert(list, k.Name)
+                        elseif typeof(k) == "Color3" then table.insert(list, {k.R, k.G, k.B})
+                        elseif type(k) == "table" then table.insert(list, k.UserId or k.Id or k.Name)
+                        else table.insert(list, k) end
+                    end
+                end
+            end
+            return list
+        else
+            if typeof(v) == "Instance" then return v.Name
+            elseif typeof(v) == "EnumItem" then return v.Name
+            elseif typeof(v) == "Color3" then return {v.R, v.G, v.B}
+            elseif type(v) == "table" then return v.UserId or v.Id or v.Name
+            else return v end
+        end
+    elseif t == "ColorPicker" then
+        local c = opt.Value
+        if typeof(c) ~= "Color3" then return nil end
+        return { math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5) }
+    elseif t == "GroupState" then
+        if opt._getState then
+            local ok, val = pcall(opt._getState)
+            if ok then return val end
+        end
+        return nil
+    elseif t == "Overlay" then
+        if type(opt.GetPositionData) == "function" then
+            local ok, data = pcall(opt.GetPositionData, opt)
+            if ok and type(data) == "table" then return data end
+        end
+        return nil
+    end
+    return nil
+end
+
+function SaveManager:Save(name)
+    if not writefile then Library:Notify("writefile not available") return false end
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Enter a config name") return false end
+    ensureFolder(self.Folder)
+    local data = {}
+    for idx, opt in pairs(Library.Options) do
+        if not self.IgnoreList[idx] and opt.Type then
+            local ok, value = pcall(serializeValue, opt)
+            if ok and value ~= nil then data[idx] = value end
+        end
+    end
+    local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+    if not ok then Library:Notify("Failed to encode config") return false end
+    local path = self.Folder .. "/" .. name .. ".cfg"
+    local success, err = pcall(writefile, path, encoded)
+    if success then
+        Library:Notify("Saved: " .. name .. ".cfg")
+        self:Refresh()
+        return true
+    end
+    Library:Notify("Save failed: " .. tostring(err))
+    return false
+end
+
+function SaveManager:Load(name)
+    if not readfile or not isfile then Library:Notify("readfile not available") return false end
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Enter a config name") return false end
+    local path = self.Folder .. "/" .. name .. ".cfg"
+    if not isfile(path) then Library:Notify("Not found: " .. name .. ".cfg") return false end
+    local ok, raw = pcall(readfile, path)
+    if not ok or not raw then Library:Notify("Read failed") return false end
+    local ok2, data = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not ok2 or type(data) ~= "table" then Library:Notify("Invalid config file") return false end
+
+    for idx, value in pairs(data) do
+        local opt = Library.Options[idx]
+        if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
+            pcall(function()
+                if opt.Type == "Keybind" and type(value) == "string" then
+                    opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
+                elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
+                    opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
+                elseif opt.Type == "Dropdown" then
+                    if opt.Multi then
+                        if type(value) == "table" then
+                            local processed = {}
+                            for _, val in ipairs(value) do
+                                if type(val) == "table" then
+                                    table.insert(processed, Color3.new(val[1], val[2], val[3]))
+                                else
+                                    table.insert(processed, val)
+                                end
+                            end
+                            opt:SetValue(processed)
+                        end
+                    else
+                        local processed = value
+                        if type(value) == "table" and #value == 3 then
+                            processed = Color3.new(value[1], value[2], value[3])
+                        end
+                        opt:SetValue(processed)
+                    end
+                else
+                    opt:SetValue(value)
+                end
+            end)
+        end
+    end
+    Library:Notify("Loaded: " .. name .. ".cfg")
+    return true
+end
+
+function SaveManager:Delete(name)
+    if not delfile or not isfile then return false end
+    name = stripCfg(name)
+    local path = self.Folder .. "/" .. name .. ".cfg"
+    if isfile(path) then
+        pcall(delfile, path)
+        Library:Notify("Deleted: " .. name .. ".cfg")
+        self:Refresh()
+        return true
+    end
+    return false
+end
+
+function SaveManager:ListConfigs()
+    local list = {}
+    if not listfiles or not isfolder or not makefolder then return list end
+    ensureFolder(self.Folder)
+    local ok, files = pcall(listfiles, self.Folder)
+    if not ok or type(files) ~= "table" then return list end
+    for _, filePath in ipairs(files) do
+        local name = filePath:match("([^/\\]+)%.cfg$")
+        if name and name ~= "autoload" then table.insert(list, name .. ".cfg") end
+    end
+    return list
+end
+
+function SaveManager:GetAutoload()
+    if not readfile or not isfile then return nil end
+    local path = self.Folder .. "/autoload.txt"
+    if isfile(path) then
+        local ok, name = pcall(readfile, path)
+        if ok and name and name ~= "" then return stripCfg(name:gsub("%s+", "")) end
+    end
+    return nil
+end
+
+function SaveManager:SetAutoload(name)
+    if not writefile then Library:Notify("writefile not available") return false end
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Invalid name") return false end
+    ensureFolder(self.Folder)
+    local ok = pcall(writefile, self.Folder .. "/autoload.txt", name)
+    if ok then Library:Notify("Autoload: " .. name .. ".cfg") return true end
+    return false
+end
+
+function SaveManager:RemoveAutoload()
+    if not delfile and not writefile then return false end
+    local path = self.Folder .. "/autoload.txt"
+    if isfile and isfile(path) then
+        if delfile then pcall(delfile, path) else pcall(writefile, path, "") end
+        Library:Notify("Autoload removed")
+        return true
+    end
+    return false
+end
+
+function SaveManager:Refresh()
+    local opt = Library.Options.ConfigList
+    if opt and opt.SetValues then
+        local current = opt.Value
+        opt:SetValues(self:ListConfigs())
+        if current then
+            local found = false
+            for _, v in ipairs(opt.Values) do if v == current then found = true break end end
+            if found then pcall(function() opt:SetValue(current, true) end) end
+        end
+        self._selected = opt.Value
+    end
+end
+
+function SaveManager:BuildConfigSection(tab, side)
+    side = side or "Right"
+    local group = tab:AddGroup("Config", side, "save")
+
+    group:AddDropdown("ConfigList", {
+        Text = "Configs",
+        Values = self:ListConfigs(),
+        Default = nil,
+        Callback = function(v) self._selected = v end,
+    })
+
+    group:AddButton("Refresh List", function()
+        self:Refresh()
+        Library:Notify("Refreshed")
+    end)
+
+    local nameInput = group:AddInput("ConfigNameInput", {
+        Text = "Config name",
+        Placeholder = "config name here",
+        Default = "",
+    })
+
+    local function resolveName()
+        local text = nameInput.Value
+        if text and text ~= "" then return text end
+        return self._selected
+    end
+
+    group:AddButton("Add", function()
+        local name = resolveName()
+        if not name or name == "" then Library:Notify("Enter a name") return end
+        if self:Save(name) then
+            self:Refresh()
+            local opt = Library.Options.ConfigList
+            local displayName = stripCfg(name) .. ".cfg"
+            if opt and opt.SetValue then pcall(function() opt:SetValue(displayName) end) end
+            nameInput:SetValue("")
+        end
+    end)
+
+    group:AddButton("Overwrite", function()
+        local name = self._selected or resolveName()
+        if not name or name == "" then Library:Notify("Select a config") return end
+        self:Save(name)
+        self:Refresh()
+    end)
+
+    group:AddButton("Load", function()
+        local name = self._selected or resolveName()
+        if not name or name == "" then Library:Notify("Select a config") return end
+        self:Load(name)
+    end)
+
+    group:AddButton("Delete", function()
+        local name = self._selected or resolveName()
+        if not name or name == "" then Library:Notify("Select a config") return end
+        local plainName = stripCfg(name)
+        self:Delete(name)
+        if self:GetAutoload() == plainName then self:RemoveAutoload() end
+        self:Refresh()
+        self._selected = nil
+    end)
+
+    group:AddButton("Set as AutoLoad", function()
+        local name = self._selected or resolveName()
+        if not name or name == "" then Library:Notify("Select a config") return end
+        self:SetAutoload(name)
+    end)
+
+    group:AddButton("Remove AutoLoad", function()
+        self:RemoveAutoload()
+    end)
+
+    group:AddDivider()
+
+    group:AddButton("Export JSON", function()
+        local data = {}
+        for idx, opt in pairs(Library.Options) do
+            if not self.IgnoreList[idx] and opt.Type then
+                local ok, value = pcall(serializeValue, opt)
+                if ok and value ~= nil then data[idx] = value end
+            end
+        end
+        local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+        if not ok or not encoded then
+            Library:Notify("Failed to encode JSON")
+            return
+        end
+        if setclipboard then
+            pcall(setclipboard, encoded)
+            Library:Notify("JSON copied to clipboard")
+        else
+            Library:Notify("setclipboard not available")
+        end
+    end)
+
+    local importInput = group:AddInput("ConfigImportJSON", {
+        Text = "Import JSON",
+        Placeholder = "paste JSON here",
+        Default = "",
+        Finished = true,
+    })
+    if self.Ignore then self:Ignore("ConfigImportJSON") end
+
+    group:AddButton("Import JSON", function()
+        local raw = importInput and importInput.Value or ""
+        if type(raw) ~= "string" or raw == "" then
+            Library:Notify("Paste JSON first")
+            return
+        end
+        local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+        if not ok or type(data) ~= "table" then
+            Library:Notify("Invalid JSON")
+            return
+        end
+        for idx, value in pairs(data) do
+            local opt = Library.Options[idx]
+            if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
+                pcall(function()
+                    if opt.Type == "Keybind" and type(value) == "string" then
+                        opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
+                    elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
+                        opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
+                    else
+                        opt:SetValue(value)
+                    end
+                end)
+            end
+        end
+        if importInput and importInput.SetValue then importInput:SetValue("") end
+        Library:Notify("JSON imported")
+    end)
+
+    self:Refresh()
+end
+
+function SaveManager:LoadAutoloadConfig()
+    local name = self:GetAutoload()
+    if name then self:Load(name) end
+end
+
+Library.SaveManager = SaveManager
+
+function Library:BuildThemeSection(tab, side)
+    side = side or "Left"
+    local group = tab:AddGroup("Theme", side, "palette")
+
+    local names = {}
+    for name in pairs(self.Themes) do table.insert(names, name) end
+    table.sort(names)
+
+    self._themePreset = group:AddDropdown("ThemePreset", {
+        Text = "Preset",
+        Values = names,
+        Default = self._themeName or "Default",
+        Callback = function(name)
+            if type(name) == "string" then self:SetTheme(name) end
+        end,
+    })
+    if self.SaveManager then self.SaveManager:Ignore("ThemePreset") end
+
+    local colorKeys = {
+        { Key = "Bg", Text = "Background" },
+        { Key = "Panel", Text = "Panel" },
+        { Key = "Group", Text = "Group" },
+        { Key = "Element", Text = "Element" },
+        { Key = "Stroke", Text = "Stroke" },
+        { Key = "Text", Text = "Text" },
+        { Key = "SubText", Text = "Subtext" },
+        { Key = "Accent", Text = "Accent" },
+        { Key = "Hover", Text = "Hover" },
+    }
+
+    for _, entry in ipairs(colorKeys) do
+        local picker = group:AddColorPicker("Theme_" .. entry.Key, {
+            Text = entry.Text,
+            Default = self.Theme[entry.Key],
+            Callback = function(c)
+                self:SetThemeColor(entry.Key, c)
+            end,
+        })
+        table.insert(self._themePickerList, {
+            key = entry.Key,
+            picker = picker,
+        })
+        if self.SaveManager then self.SaveManager:Ignore("Theme_" .. entry.Key) end
+    end
+
+    return group
+end
+
+return Library
