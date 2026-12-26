@@ -124,8 +124,16 @@ local function New(class, props, parent)
     if obj:IsA("GuiObject") then obj.BorderSizePixel = 0 end
     for k, v in pairs(props or {}) do
         if type(v) == "table" and v.__tk then
-            obj[k] = themeValue(v.__tk)
-            bindTheme(obj, k, v.__tk)
+            local resolved = themeValue(v.__tk)
+            if k == "Font" and typeof(resolved) == "Font" then
+                obj.FontFace = resolved
+            else
+                obj[k] = resolved
+            end
+            bindTheme(obj, (k == "Font" and typeof(resolved) == "Font") and "FontFace" or k, v.__tk)
+        elseif k == "Font" and typeof(v) == "Font" then
+            -- Font objects (from Font.new) must go through FontFace, not the legacy Font enum property
+            obj.FontFace = v
         else
             obj[k] = v
         end
@@ -985,7 +993,7 @@ function Library:Notify(text, duration)
 
     local title = Label(textCol, titleText, 14, "Text")
     title.Size = UDim2.new(1, 0, 0, 16)
-    title.Font = T.FontTitle or Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+    title.FontFace = T.FontTitle or Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
     local body = Label(textCol, bodyText, 13, "SubText")
     body.Size = UDim2.new(1, 0, 0, 0)
@@ -2613,7 +2621,7 @@ function Library:AddWindow(cfg)
         Name = "MainFrame",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(720, 520),
+        Size = UDim2.fromOffset(600, 560),
         BackgroundColor3 = T.BackgroundGradient and Color3.new(1,1,1) or T.Bg,
         BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency,
         ClipsDescendants = false,
@@ -3979,5 +3987,3 @@ function Library:BuildThemeSection(tab, side)
 end
 
 return Library
-
--- hi
