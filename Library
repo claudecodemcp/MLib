@@ -132,7 +132,6 @@ local function New(class, props, parent)
             end
             bindTheme(obj, (k == "Font" and typeof(resolved) == "Font") and "FontFace" or k, v.__tk)
         elseif k == "Font" and typeof(v) == "Font" then
-            -- Font objects (from Font.new) must go through FontFace, not the legacy Font enum property
             obj.FontFace = v
         else
             obj[k] = v
@@ -2072,7 +2071,6 @@ local function BuildElements(holder, reg)
             return math.clamp(h, 32, profiles and 320 or 220)
         end
 
-        -- NOTE: dropdown open/close is instant (no animation), per request.
         function state.close()
             state.open = false
             listScale.Scale = 1
@@ -2584,7 +2582,6 @@ function Library:AddWindow(cfg)
         Title = cfg.Title or "UILib",
         ToggleKey = toggleKey,
         Visible = false, -- starts false so the first Win:Toggle(true) below correctly detects
-                         -- "no window was visible before" and turns the custom cursor on.
     }
 
     local gui = New("ScreenGui", {
@@ -2596,7 +2593,6 @@ function Library:AddWindow(cfg)
     }, GuiParent())
     Win.Gui = gui
 
-    -- Modal blocker: while the menu is open, clicks outside it don't reach the game.
     local modalBlocker = New("TextButton", {
         Name = "ModalBlocker",
         Size = UDim2.fromScale(1, 1),
@@ -2837,8 +2833,6 @@ function Library:AddWindow(cfg)
         tabList.CanvasPosition = Vector2.new(newX, tabList.CanvasPosition.Y)
     end)
 
-    -- Sized to exactly fit the single bell button now that the close button is gone,
-    -- so there's no dead space throwing off where the tab divider visually centers.
     local rightIcons = New("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, 0, 0.5, 0),
@@ -2906,13 +2900,9 @@ function Library:AddWindow(cfg)
         Size = UDim2.fromOffset(25, 25),
         ImageColor3 = T.Text,
     }, bellBlock)
-    Library:ApplyIcon(bellImg, "bell")
+    Library:ApplyIcon(bellImg, "bell-ring")
 
-    -- NOTE: the "close UI" button that used to sit next to the notify viewer bell has
-    -- been removed per request. Use the toggle keybind or Win:Toggle() to hide the UI.
 
-    -- Single content background (the old setup stacked a transparent "content" frame
-    -- behind a colored "contentBg" frame, which read as two backgrounds -- merged into one).
     local content = New("Frame", {
         Position = UDim2.fromOffset(10, 10),
         Size = UDim2.new(1, -20, 1, -20),
@@ -2950,8 +2940,6 @@ function Library:AddWindow(cfg)
         ZIndex = 11,
     }, notifyViewer)
 
-    -- Aligned to the same left inset the window title pill uses (12px padding), so the
-    -- two titles line up instead of the notify viewer's title looking shifted/offset.
     local nvTitle = Label(nvHeader, "Notify Viewer", 16, T.Text, T.FontTitle)
     nvTitle.Position = UDim2.fromOffset(12, 0)
     nvTitle.Size = UDim2.new(1, -24, 1, 0)
@@ -3027,7 +3015,6 @@ function Library:AddWindow(cfg)
         Win:ToggleNotifyViewer()
     end)
 
-    -- Footer removed per request.
 
     local Lighting = game:GetService("Lighting")
     local blurEffect = Lighting:FindFirstChild("UILibBlur")
@@ -3054,9 +3041,6 @@ function Library:AddWindow(cfg)
         end
     end
 
-    -- NOTE: open/close of the whole UI is now instant (no tween), per request.
-    -- The custom cursor only shows while at least one window is open/visible, and
-    -- disables itself again once every window is closed (same as before).
     function Win:Toggle(state)
         toggleGen = toggleGen + 1
         if state == nil then state = not Win.Visible end
@@ -3109,7 +3093,6 @@ function Library:AddWindow(cfg)
         Win:Toggle()
     end)
 
-    -- Smooth drag: eases toward the cursor each frame instead of snapping instantly.
     local dragging, dragStart, startPos = false, nil, nil
     Connect(topBar.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -3174,7 +3157,6 @@ function Library:AddWindow(cfg)
         }, btn)
         if icon then Library:ApplyIcon(img, icon) end
 
-        -- Hover: icon grows smoothly. Click: icon bounces.
         Connect(btn.MouseEnter, function()
             if Win.Current ~= Tab then
                 Tween(img, 0.15, { Size = UDim2.fromOffset(30, 30) })
@@ -3216,7 +3198,6 @@ function Library:AddWindow(cfg)
 
         Connect(btn.MouseButton1Click, function()
             Win:Select(Tab)
-            -- bounce animation on click
             Tween(img, 0.08, { Size = UDim2.fromOffset(32, 32) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             task.delay(0.08, function()
                 if img and img.Parent then
@@ -3408,7 +3389,6 @@ function Library:AddWindow(cfg)
                     if d.Magnitude < 80 then return end
                     popOutAt(tx, ty, box.AbsoluteSize.X)
                 else
-                    -- smooth drag for popped-out groups, same easing as the window drag
                     Tween(box, 0.06, { Position = UDim2.fromOffset(tx, ty) }, Enum.EasingStyle.Linear)
                 end
             end)
