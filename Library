@@ -2583,7 +2583,8 @@ function Library:AddWindow(cfg)
         Tabs = {},
         Title = cfg.Title or "UILib",
         ToggleKey = toggleKey,
-        Visible = true,
+        Visible = false, -- starts false so the first Win:Toggle(true) below correctly detects
+                         -- "no window was visible before" and turns the custom cursor on.
     }
 
     local gui = New("ScreenGui", {
@@ -2836,10 +2837,12 @@ function Library:AddWindow(cfg)
         tabList.CanvasPosition = Vector2.new(newX, tabList.CanvasPosition.Y)
     end)
 
+    -- Sized to exactly fit the single bell button now that the close button is gone,
+    -- so there's no dead space throwing off where the tab divider visually centers.
     local rightIcons = New("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, 0, 0.5, 0),
-        Size = UDim2.fromOffset(50, 44),
+        Size = UDim2.fromOffset(42, 44),
         BackgroundTransparency = 1,
     }, topBar)
     local rightLayout = List(rightIcons, 6, Enum.FillDirection.Horizontal)
@@ -2908,33 +2911,21 @@ function Library:AddWindow(cfg)
     -- NOTE: the "close UI" button that used to sit next to the notify viewer bell has
     -- been removed per request. Use the toggle keybind or Win:Toggle() to hide the UI.
 
-    local confirmOverlay = New("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Color3.new(0, 0, 0),
-        BackgroundTransparency = 1,
-        Visible = false,
-        ZIndex = 100,
-    }, main)
-    Corner(confirmOverlay, 8)
-
+    -- Single content background (the old setup stacked a transparent "content" frame
+    -- behind a colored "contentBg" frame, which read as two backgrounds -- merged into one).
     local content = New("Frame", {
-        BackgroundTransparency = 1,
         Position = UDim2.fromOffset(10, 10),
-        Size = UDim2.new(1, -20, 1, -40),
-    }, main)
-
-    local contentBg = New("Frame", {
+        Size = UDim2.new(1, -20, 1, -20),
         BackgroundColor3 = TK.Panel,
         BackgroundTransparency = TK.GroupTransparency,
-        Size = UDim2.fromScale(1, 1),
-    }, content)
-    Corner(contentBg, 8)
+    }, main)
+    Corner(content, 8)
 
     local pages = New("Frame", {
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(6, 6),
         Size = UDim2.new(1, -12, 1, -12),
-    }, contentBg)
+    }, content)
 
     local notifyViewer = New("Frame", {
         Name = "NotifyViewer",
@@ -2959,8 +2950,10 @@ function Library:AddWindow(cfg)
         ZIndex = 11,
     }, notifyViewer)
 
+    -- Aligned to the same left inset the window title pill uses (12px padding), so the
+    -- two titles line up instead of the notify viewer's title looking shifted/offset.
     local nvTitle = Label(nvHeader, "Notify Viewer", 16, T.Text, T.FontTitle)
-    nvTitle.Position = UDim2.fromOffset(16, 0)
+    nvTitle.Position = UDim2.fromOffset(12, 0)
     nvTitle.Size = UDim2.new(1, -24, 1, 0)
 
     local nvDivider = New("Frame", {
@@ -3034,28 +3027,7 @@ function Library:AddWindow(cfg)
         Win:ToggleNotifyViewer()
     end)
 
-    New("Frame", {
-        Name = "FooterDivider",
-        Position = UDim2.new(0, 10, 1, -32),
-        Size = UDim2.new(1, -20, 0, 2),
-        BackgroundColor3 = TK.Stroke,
-        BackgroundTransparency = TK.DividerTransparency,
-    }, main)
-
-    local footer = New("Frame", {
-        Name = "Footer",
-        Position = UDim2.new(0, 10, 1, -30),
-        Size = UDim2.new(1, -20, 0, 20),
-        BackgroundTransparency = 1,
-    }, main)
-    Win.Footer = footer
-
-    local footerLbl = Label(footer, "MLib by Weld (@cy6vx)", 12, "SubText", T.Font)
-    footerLbl.Size = UDim2.fromScale(1, 1)
-    footerLbl.TextXAlignment = Enum.TextXAlignment.Center
-    footerLbl.TextYAlignment = Enum.TextYAlignment.Center
-    footerLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    Win.FooterLabel = footerLbl
+    -- Footer removed per request.
 
     local Lighting = game:GetService("Lighting")
     local blurEffect = Lighting:FindFirstChild("UILibBlur")
@@ -3083,10 +3055,23 @@ function Library:AddWindow(cfg)
     end
 
     -- NOTE: open/close of the whole UI is now instant (no tween), per request.
+    -- The custom cursor only shows while at least one window is open/visible, and
+    -- disables itself again once every window is closed (same as before).
     function Win:Toggle(state)
         toggleGen = toggleGen + 1
         if state == nil then state = not Win.Visible end
+
+        local wasAnyVisible = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then wasAnyVisible = true break end
+        end
+
         Win.Visible = state
+
+        local anyVisibleNow = false
+        for _, w in ipairs(Library.Windows) do
+            if w.Visible then anyVisibleNow = true break end
+        end
 
         if state then
             main.Visible = true
@@ -3095,17 +3080,18 @@ function Library:AddWindow(cfg)
             mainScale.Scale = dpiScale
             main.BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency
             blurEffect.Size = 12
+            if not wasAnyVisible and anyVisibleNow then
+                Library:SetCustomCursor(true)
+            end
         else
             Library:CloseActivePicker()
             main.Visible = false
             popGui.Enabled = false
             modalBlocker.Visible = false
             blurEffect.Size = 0
-        end
-
-        -- Custom cursor stays on at all times (always-on dot cursor), independent of window visibility.
-        if not Library._cursorEnabled then
-            Library:SetCustomCursor(true)
+            if wasAnyVisible and not anyVisibleNow then
+                Library:SetCustomCursor(false)
+            end
         end
     end
 
@@ -3123,6 +3109,7 @@ function Library:AddWindow(cfg)
         Win:Toggle()
     end)
 
+    -- Smooth drag: eases toward the cursor each frame instead of snapping instantly.
     local dragging, dragStart, startPos = false, nil, nil
     Connect(topBar.InputBegan, function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -3134,7 +3121,8 @@ function Library:AddWindow(cfg)
     Connect(UIS.InputChanged, function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            local targetPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            Tween(main, 0.06, { Position = targetPos }, Enum.EasingStyle.Linear)
         end
     end)
     Connect(UIS.InputEnded, function(input)
@@ -3420,7 +3408,8 @@ function Library:AddWindow(cfg)
                     if d.Magnitude < 80 then return end
                     popOutAt(tx, ty, box.AbsoluteSize.X)
                 else
-                    box.Position = UDim2.fromOffset(tx, ty)
+                    -- smooth drag for popped-out groups, same easing as the window drag
+                    Tween(box, 0.06, { Position = UDim2.fromOffset(tx, ty) }, Enum.EasingStyle.Linear)
                 end
             end)
             Connect(UIS.InputEnded, function(input)
@@ -3617,9 +3606,6 @@ function Library:AddWindow(cfg)
 
     table.insert(Library.Windows, Win)
     Win:Toggle(true)
-
-    -- custom cursor is always on, hiding the real cursor in favor of the dot, as requested
-    Library:SetCustomCursor(true)
 
     return Win
 end
