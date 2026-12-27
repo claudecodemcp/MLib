@@ -3919,10 +3919,11 @@ function SaveManager:BuildConfigSection(tab, side)
         ensureFolder(self.Folder)
         local success, err = pcall(writefile, self.Folder .. "/" .. name .. ".cfg", encoded)
         if success then
-            Library:Notify("Imported into: " .. name .. ".cfg")
             self:Refresh()
             local opt = Library.Options.ConfigList
             if opt and opt.SetValue then pcall(function() opt:SetValue(name .. ".cfg") end) end
+            self._selected = name .. ".cfg"
+            self:Load(name)
         else
             Library:Notify("Import failed: " .. tostring(err))
         end
