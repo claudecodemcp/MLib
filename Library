@@ -36,6 +36,7 @@ local Library = {
     _cursorDraw = nil,
     _cursorConn = nil,
     _cursorOriginalMouseIcon = nil,
+    _cursorOriginalLegacyIcon = nil,
     _unloaded = false,
     BlacklistedKeys = { "W", "A", "S", "D", "Backspace", "Space" },
 }
@@ -62,36 +63,6 @@ Library.Themes = {
         GlassShine = false,
         Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
         FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-    },
-    ["Liquid Glass"] = {
-        Bg = Color3.fromRGB(18, 24, 38),
-        Panel = Color3.fromRGB(22, 30, 48),
-        Group = Color3.fromRGB(28, 38, 58),
-        Element = Color3.fromRGB(38, 50, 75),
-        Stroke = Color3.fromRGB(190, 215, 255),
-        Text = Color3.fromRGB(255, 255, 255),
-        SubText = Color3.fromRGB(165, 188, 220),
-        Accent = Color3.fromRGB(145, 205, 255),
-        Hover = Color3.fromRGB(55, 72, 105),
-        Transparency = 0.82,
-        BgTransparency = 0.82,
-        GroupTransparency = 0.78,
-        ElementTransparency = 0.78,
-        StrokeTransparency = 0.45,
-        DividerTransparency = 0.55,
-        FallingEmojis = false,
-        SantaHat = false,
-        GlassShine = true,
-        Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-        FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-        BackgroundGradient = {
-            Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(110, 150, 210)),
-                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(35, 50, 80)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(95, 70, 165)),
-            }),
-            Rotation = 135,
-        },
     },
 }
 
@@ -331,6 +302,8 @@ Library:OnTheme(function()
     end
 end)
 
+local BLANK_CURSOR_IMAGE = "rbxasset://textures/blank.png"
+
 function Library:SetCustomCursor(enabled)
     enabled = not not enabled
     if enabled == self._cursorEnabled then return end
@@ -346,15 +319,22 @@ function Library:SetCustomCursor(enabled)
     end
     if self._cursorDraw then
         for _, d in pairs(self._cursorDraw) do
+            pcall(function() d.Visible = false end)
             pcall(function() d:Remove() end)
         end
         self._cursorDraw = nil
     end
 
+    local legacyMouse = nil
+    pcall(function() legacyMouse = Players.LocalPlayer:GetMouse() end)
+
     if not enabled then
         local restore = self._cursorOriginalMouseIcon
         if restore == nil then restore = true end
         pcall(function() UIS.MouseIconEnabled = restore end)
+        if legacyMouse then
+            pcall(function() legacyMouse.Icon = self._cursorOriginalLegacyIcon or "" end)
+        end
         return
     end
 
@@ -371,10 +351,14 @@ function Library:SetCustomCursor(enabled)
         local ok, v = pcall(function() return UIS.MouseIconEnabled end)
         if ok then self._cursorOriginalMouseIcon = v end
     end
+    if self._cursorOriginalLegacyIcon == nil and legacyMouse then
+        local ok, v = pcall(function() return legacyMouse.Icon end)
+        if ok then self._cursorOriginalLegacyIcon = v end
+    end
 
     dot.Filled = true
     dot.Color = Color3.new(1, 1, 1)
-    dot.Radius = 4
+    dot.Radius = 4 / 1.5
     dot.NumSides = 24
     dot.Thickness = 1
     dot.Transparency = 1
@@ -384,10 +368,16 @@ function Library:SetCustomCursor(enabled)
     self._cursorDraw = { Dot = dot }
 
     pcall(function() UIS.MouseIconEnabled = false end)
+    if legacyMouse then
+        pcall(function() legacyMouse.Icon = BLANK_CURSOR_IMAGE end)
+    end
 
     self._cursorConn = RunService.RenderStepped:Connect(function()
         dot.Visible = true
         pcall(function() UIS.MouseIconEnabled = false end)
+        if legacyMouse then
+            pcall(function() legacyMouse.Icon = BLANK_CURSOR_IMAGE end)
+        end
         local mp = UIS:GetMouseLocation()
         dot.Position = mp
     end)
@@ -469,6 +459,7 @@ function Library:Unload()
     self._themePreset = nil
     self._cursorToggle = nil
     self._cursorOriginalMouseIcon = nil
+    self._cursorOriginalLegacyIcon = nil
     self._activePicker = nil
     self._activePickerOwner = nil
     self._notifViewer = nil
@@ -1481,10 +1472,11 @@ local function BuildElements(holder, reg)
 
     function api:AddDivider()
         local line = New("Frame", {
-            Size = UDim2.new(1, 0, 0, 2),
+            Size = UDim2.new(1, 0, 0, 5),
             BackgroundColor3 = TK.Stroke,
             BackgroundTransparency = TK.DividerTransparency,
         }, holder)
+        Corner(line, 3)
         local obj = {
             Type = "Divider",
             Container = line,
@@ -2056,6 +2048,7 @@ local function BuildElements(holder, reg)
             CanvasSize = UDim2.new(),
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             ScrollingDirection = Enum.ScrollingDirection.Y,
+            ElasticBehavior = Enum.ElasticBehavior.Never,
         }, listWrap)
         Corner(listScroll, 6)
         List(listScroll, 3)
@@ -2602,7 +2595,6 @@ function Library:AddWindow(cfg)
         Visible = true,
         AutoButtonColor = false,
     }, gui)
-    modalBlocker.Modal = true
     Win.ModalBlocker = modalBlocker
 
     local popGui = New("ScreenGui", {
@@ -2783,16 +2775,19 @@ function Library:AddWindow(cfg)
     titleTxt.TextYAlignment = Enum.TextYAlignment.Center
     titleTxt.LayoutOrder = 2
 
+    local DIVIDER_W = 5
+
     local divider = New("Frame", {
         Position = UDim2.fromOffset(0, 10),
-        Size = UDim2.fromOffset(2, 32),
+        Size = UDim2.fromOffset(DIVIDER_W, 32),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
     }, topBar)
+    Corner(divider, 3)
 
     local function updateDivider()
         local s = mainScale.Scale
-        local x = math.floor(titlePill.AbsoluteSize.X / s + 0.5) + 12
+        local x = math.floor(titlePill.AbsoluteSize.X / s + 0.5) + 12 - DIVIDER_W / 2
         divider.Position = UDim2.fromOffset(x, 10)
     end
     Connect(titlePill:GetPropertyChangedSignal("AbsoluteSize"), updateDivider)
@@ -2845,10 +2840,11 @@ function Library:AddWindow(cfg)
 
     local tabDivider = New("Frame", {
         Position = UDim2.fromOffset(0, 10),
-        Size = UDim2.fromOffset(2, 32),
+        Size = UDim2.fromOffset(DIVIDER_W, 32),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
     }, topBar)
+    Corner(tabDivider, 3)
 
     local function getTabBounds()
         local s = mainScale.Scale
@@ -2870,7 +2866,7 @@ function Library:AddWindow(cfg)
     local function updateTabDivider()
         local s = mainScale.Scale
         local rightIconsLeft = (rightIcons.AbsolutePosition.X - main.AbsolutePosition.X) / s
-        local x = math.floor(rightIconsLeft - 12 + 0.5)
+        local x = math.floor(rightIconsLeft - 12 - DIVIDER_W / 2 + 0.5)
         tabDivider.Position = UDim2.fromOffset(x, 10)
     end
     Connect(rightIcons:GetPropertyChangedSignal("AbsolutePosition"), updateTabDivider)
@@ -2946,11 +2942,12 @@ function Library:AddWindow(cfg)
 
     local nvDivider = New("Frame", {
         Position = UDim2.fromOffset(0, 52),
-        Size = UDim2.new(1, 0, 0, 2),
+        Size = UDim2.new(1, 0, 0, 5),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
         ZIndex = 11,
     }, notifyViewer)
+    Corner(nvDivider, 3)
 
     local nvScroll = New("ScrollingFrame", {
         Position = UDim2.fromOffset(0, 54),
@@ -2961,6 +2958,7 @@ function Library:AddWindow(cfg)
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollingDirection = Enum.ScrollingDirection.Y,
+        ElasticBehavior = Enum.ElasticBehavior.Never,
         ZIndex = 11,
     }, notifyViewer)
     List(nvScroll, 8)
@@ -3059,7 +3057,6 @@ function Library:AddWindow(cfg)
 
         if state then
             main.Visible = true
-            popGui.Enabled = true
             modalBlocker.Visible = true
             mainScale.Scale = dpiScale
             main.BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency
@@ -3070,7 +3067,6 @@ function Library:AddWindow(cfg)
         else
             Library:CloseActivePicker()
             main.Visible = false
-            popGui.Enabled = false
             modalBlocker.Visible = false
             blurEffect.Size = 0
             if wasAnyVisible and not anyVisibleNow then
@@ -3184,6 +3180,7 @@ function Library:AddWindow(cfg)
                 CanvasSize = UDim2.new(),
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
                 ScrollingDirection = Enum.ScrollingDirection.Y,
+                ElasticBehavior = Enum.ElasticBehavior.Never,
             }, page)
             List(scroller, 8)
             Pad(scroller, 0, 2, 0, 10)
@@ -3479,11 +3476,12 @@ function Library:AddWindow(cfg)
             btnLayout.HorizontalFlex = Enum.UIFlexAlignment.Fill
 
             local boxDivider = New("Frame", {
-                Size = UDim2.new(1, 0, 0, 2),
+                Size = UDim2.new(1, 0, 0, 5),
                 BackgroundColor3 = TK.Stroke,
                 BackgroundTransparency = TK.DividerTransparency,
                 LayoutOrder = 2,
             }, box)
+            Corner(boxDivider, 3)
 
             local contentHolder = New("Frame", {
                 BackgroundTransparency = 1,
