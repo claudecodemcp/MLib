@@ -3892,6 +3892,56 @@ function SaveManager:BuildConfigSection(tab, side)
         self:RemoveAutoload()
     end)
 
+    group:AddDivider()
+
+    local jsonBox = group:AddInput("ConfigJSONBox", {
+        Text = "JSON",
+        Placeholder = "Paste or view config JSON here...",
+        Default = "",
+        Finished = true,
+    })
+    self:Ignore("ConfigJSONBox")
+
+    group:AddButton("Import JSON", function()
+        local raw = jsonBox.Value
+        if not raw or raw == "" then Library:Notify("Paste JSON to import first") return end
+        local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+        if not ok or type(data) ~= "table" then
+            Library:Notify({ Title = "Config", Content = "Invalid JSON", Icon = "lucide-file-x" })
+            return
+        end
+        local name = resolveName() or self._selected
+        if not name or name == "" then Library:Notify("Enter a config name to import into") return end
+        name = stripCfg(name)
+        if not writefile then Library:Notify("writefile not available") return end
+        local ok2, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+        if not ok2 then Library:Notify("Failed to re-encode JSON") return end
+        ensureFolder(self.Folder)
+        local success, err = pcall(writefile, self.Folder .. "/" .. name .. ".cfg", encoded)
+        if success then
+            Library:Notify("Imported into: " .. name .. ".cfg")
+            self:Refresh()
+            local opt = Library.Options.ConfigList
+            if opt and opt.SetValue then pcall(function() opt:SetValue(name .. ".cfg") end) end
+        else
+            Library:Notify("Import failed: " .. tostring(err))
+        end
+    end)
+
+    group:AddButton("Export JSON", function()
+        local name = self._selected or resolveName()
+        if not name or name == "" then Library:Notify("Select a config") return end
+        name = stripCfg(name)
+        if not readfile or not isfile then Library:Notify("readfile not available") return end
+        local path = self.Folder .. "/" .. name .. ".cfg"
+        if not isfile(path) then Library:Notify("Not found: " .. name .. ".cfg") return end
+        local ok, raw = pcall(readfile, path)
+        if not ok or not raw then Library:Notify("Read failed") return end
+        jsonBox:SetValue(raw)
+        if setclipboard then pcall(setclipboard, raw) end
+        Library:Notify("Exported " .. name .. ".cfg" .. (setclipboard and " (copied to clipboard)" or ""))
+    end)
+
     self:Refresh()
 end
 
