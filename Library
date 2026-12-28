@@ -1472,11 +1472,11 @@ local function BuildElements(holder, reg)
 
     function api:AddDivider()
         local line = New("Frame", {
-            Size = UDim2.new(1, 0, 0, 5),
+            Size = UDim2.new(1, 0, 0, 2.5),
             BackgroundColor3 = TK.Stroke,
             BackgroundTransparency = TK.DividerTransparency,
         }, holder)
-        Corner(line, 3)
+        Corner(line, 1.25)
         local obj = {
             Type = "Divider",
             Container = line,
@@ -1489,17 +1489,22 @@ local function BuildElements(holder, reg)
         local obj = { Type = "Button" }
         attachCallbacks(obj)
 
+        local row = New("Frame", {
+            Size = UDim2.new(1, 0, 0, 34),
+            BackgroundTransparency = 1,
+        }, holder)
+
         local b = New("TextButton", {
             Text = text,
             Font = T.Font or Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
             TextSize = 14,
             TextColor3 = TK.Text,
             TextTransparency = Library.TextTransparency or 0,
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 1, 0),
             BackgroundColor3 = TK.Element,
             BackgroundTransparency = TK.ElementTransparency,
             AutoButtonColor = false,
-        }, holder)
+        }, row)
         Corner(b, 6)
         Stroke(b, T.Stroke, 0.55)
         Connect(b.MouseEnter, function() Tween(b, 0.12, { BackgroundColor3 = T.Hover }) end)
@@ -1511,7 +1516,117 @@ local function BuildElements(holder, reg)
 
         function obj:Press() fire() end
         obj.Button = b
-        obj.Container = b
+        obj.Container = row
+
+        -- Attaches a keybind to this button, Obsidian-style: the button shrinks to make
+        -- room on its right for a wide keybind box (sized to the full row height, not a
+        -- small chip), and pressing the bound key fires the same callback as clicking it.
+        function obj:AddKeybind(kbIdx, kbOpts)
+            kbOpts = kbOpts or {}
+            local KB_W = 110
+
+            b.Size = UDim2.new(1, -KB_W - 6, 1, 0)
+
+            local defVal = kbOpts.Default
+            if typeof(defVal) == "EnumItem" and table.find(Library.BlacklistedKeys, defVal.Name) then
+                defVal = Enum.KeyCode.Unknown
+            end
+            local kbObj = { Value = defVal or Enum.KeyCode.Unknown, Type = "Keybind", Name = kbIdx }
+            attachCallbacks(kbObj)
+
+            local keyBtn = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0),
+                Position = UDim2.new(1, 0, 0, 0),
+                Size = UDim2.fromOffset(KB_W, 34),
+                BackgroundColor3 = TK.Element,
+                BackgroundTransparency = TK.ElementTransparency,
+                Text = "None",
+                TextSize = 14,
+                TextColor3 = TK.SubText,
+                TextTransparency = Library.TextTransparency or 0,
+                Font = T.Font,
+                AutoButtonColor = false,
+            }, row)
+            Corner(keyBtn, 6)
+            Stroke(keyBtn, T.Stroke, 0.5)
+            Connect(keyBtn.MouseEnter, function() Tween(keyBtn, 0.12, { BackgroundColor3 = T.Hover }) end)
+            Connect(keyBtn.MouseLeave, function() Tween(keyBtn, 0.12, { BackgroundColor3 = T.Element }) end)
+
+            local listening = false
+            local function refreshText()
+                if typeof(kbObj.Value) == "EnumItem" then
+                    keyBtn.Text = (kbObj.Value == Enum.KeyCode.Unknown) and "None" or kbObj.Value.Name
+                    keyBtn.TextColor3 = (kbObj.Value == Enum.KeyCode.Unknown) and T.SubText or T.Text
+                else
+                    keyBtn.Text = tostring(kbObj.Value)
+                    keyBtn.TextColor3 = T.Text
+                end
+            end
+            refreshText()
+            Library:OnTheme(function()
+                if not listening then refreshText() end
+            end)
+
+            local function stopListening(resetText)
+                listening = false
+                Library._listening = false
+                Library._listeningStart = nil
+                if resetText then refreshText() end
+            end
+
+            function kbObj:SetValue(v, silent)
+                if typeof(v) == "EnumItem" and table.find(Library.BlacklistedKeys, v.Name) then return end
+                kbObj.Value = v
+                Library.Flags[kbIdx] = v
+                refreshText()
+                if not silent then emit(kbObj, kbOpts, v) end
+            end
+
+            Connect(keyBtn.MouseButton1Click, function()
+                listening = true
+                Library._listening = true
+                Library._listeningStart = tick()
+                keyBtn.Text = "..."
+                keyBtn.TextColor3 = T.Accent
+            end)
+
+            Connect(UIS.InputBegan, function(input, gameProcessed)
+                if listening then
+                    if input.UserInputType == Enum.UserInputType.MouseButton1
+                        or input.UserInputType == Enum.UserInputType.Touch then
+                        local mp = UIS:GetMouseLocation()
+                        if not InRect(keyBtn, mp) then stopListening(true) end
+                        return
+                    end
+                    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                    if input.KeyCode == Enum.KeyCode.Escape then
+                        stopListening(true)
+                        return
+                    end
+                    if gameProcessed then return end
+                    if table.find(Library.BlacklistedKeys, input.KeyCode.Name) then
+                        stopListening(true)
+                        return
+                    end
+                    stopListening(false)
+                    kbObj:SetValue(input.KeyCode)
+                    return
+                end
+                if gameProcessed or Library._listening then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                if kbObj.Value == Enum.KeyCode.Unknown then return end
+                if input.KeyCode == kbObj.Value then
+                    fire()
+                    emit(kbObj, kbOpts, kbObj.Value)
+                end
+            end)
+
+            reg(kbIdx, kbObj)
+            kbObj:SetValue(kbObj.Value, true)
+            kbObj.Container = keyBtn
+            return kbObj
+        end
+
         return obj
     end
 
@@ -2775,7 +2890,7 @@ function Library:AddWindow(cfg)
     titleTxt.TextYAlignment = Enum.TextYAlignment.Center
     titleTxt.LayoutOrder = 2
 
-    local DIVIDER_W = 5
+    local DIVIDER_W = 2.5
 
     local divider = New("Frame", {
         Position = UDim2.fromOffset(0, 10),
@@ -2783,7 +2898,7 @@ function Library:AddWindow(cfg)
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
     }, topBar)
-    Corner(divider, 3)
+    Corner(divider, 1.25)
 
     local function updateDivider()
         local s = mainScale.Scale
@@ -2844,7 +2959,7 @@ function Library:AddWindow(cfg)
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
     }, topBar)
-    Corner(tabDivider, 3)
+    Corner(tabDivider, 1.25)
 
     local function getTabBounds()
         local s = mainScale.Scale
@@ -2942,12 +3057,12 @@ function Library:AddWindow(cfg)
 
     local nvDivider = New("Frame", {
         Position = UDim2.fromOffset(0, 52),
-        Size = UDim2.new(1, 0, 0, 5),
+        Size = UDim2.new(1, 0, 0, 2.5),
         BackgroundColor3 = TK.Stroke,
         BackgroundTransparency = TK.DividerTransparency,
         ZIndex = 11,
     }, notifyViewer)
-    Corner(nvDivider, 3)
+    Corner(nvDivider, 1.25)
 
     local nvScroll = New("ScrollingFrame", {
         Position = UDim2.fromOffset(0, 54),
@@ -3476,12 +3591,12 @@ function Library:AddWindow(cfg)
             btnLayout.HorizontalFlex = Enum.UIFlexAlignment.Fill
 
             local boxDivider = New("Frame", {
-                Size = UDim2.new(1, 0, 0, 5),
+                Size = UDim2.new(1, 0, 0, 2.5),
                 BackgroundColor3 = TK.Stroke,
                 BackgroundTransparency = TK.DividerTransparency,
                 LayoutOrder = 2,
             }, box)
-            Corner(boxDivider, 3)
+            Corner(boxDivider, 1.25)
 
             local contentHolder = New("Frame", {
                 BackgroundTransparency = 1,
@@ -3699,21 +3814,13 @@ function SaveManager:Save(name)
     return false
 end
 
-function SaveManager:Load(name)
-    if not readfile or not isfile then Library:Notify("readfile not available") return false end
-    name = stripCfg(name)
-    if name == "" then Library:Notify("Enter a config name") return false end
-    local path = self.Folder .. "/" .. name .. ".cfg"
-    if not isfile(path) then Library:Notify("Not found: " .. name .. ".cfg") return false end
-    local ok, raw = pcall(readfile, path)
-    if not ok or not raw then Library:Notify("Read failed") return false end
-    local ok2, data = pcall(HttpService.JSONDecode, HttpService, raw)
-    if not ok2 or type(data) ~= "table" then Library:Notify("Invalid config file") return false end
-
+function SaveManager:ApplyData(data)
+    if type(data) ~= "table" then return 0 end
+    local applied = 0
     for idx, value in pairs(data) do
         local opt = Library.Options[idx]
         if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
-            pcall(function()
+            local ok = pcall(function()
                 if opt.Type == "Keybind" and type(value) == "string" then
                     opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
                 elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
@@ -3742,8 +3849,24 @@ function SaveManager:Load(name)
                     opt:SetValue(value)
                 end
             end)
+            if ok then applied = applied + 1 end
         end
     end
+    return applied
+end
+
+function SaveManager:Load(name)
+    if not readfile or not isfile then Library:Notify("readfile not available") return false end
+    name = stripCfg(name)
+    if name == "" then Library:Notify("Enter a config name") return false end
+    local path = self.Folder .. "/" .. name .. ".cfg"
+    if not isfile(path) then Library:Notify("Not found: " .. name .. ".cfg") return false end
+    local ok, raw = pcall(readfile, path)
+    if not ok or not raw then Library:Notify("Read failed") return false end
+    local ok2, data = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not ok2 or type(data) ~= "table" then Library:Notify("Invalid config file") return false end
+
+    self:ApplyData(data)
     Library:Notify("Loaded: " .. name .. ".cfg")
     return true
 end
