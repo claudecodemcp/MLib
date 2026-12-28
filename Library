@@ -2701,17 +2701,6 @@ function Library:AddWindow(cfg)
     }, GuiParent())
     Win.Gui = gui
 
-    local modalBlocker = New("TextButton", {
-        Name = "ModalBlocker",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        Text = "",
-        ZIndex = -1,
-        Visible = true,
-        AutoButtonColor = false,
-    }, gui)
-    Win.ModalBlocker = modalBlocker
-
     local popGui = New("ScreenGui", {
         Name = "UILibPopouts",
         ResetOnSpawn = false,
@@ -3172,7 +3161,6 @@ function Library:AddWindow(cfg)
 
         if state then
             main.Visible = true
-            modalBlocker.Visible = true
             mainScale.Scale = dpiScale
             main.BackgroundTransparency = cfg.BackgroundImage and 0.5 or T.Transparency
             blurEffect.Size = 12
@@ -3182,7 +3170,6 @@ function Library:AddWindow(cfg)
         else
             Library:CloseActivePicker()
             main.Visible = false
-            modalBlocker.Visible = false
             blurEffect.Size = 0
             if wasAnyVisible and not anyVisibleNow then
                 Library:SetCustomCursor(false)
