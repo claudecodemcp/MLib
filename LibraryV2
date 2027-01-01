@@ -21,7 +21,7 @@ local Library = {
     _themePickerList = {},
     _themed = {},
     _themeHooks = {},
-    _themeName = "Liquid Glass",
+    _themeName = "Pink Petal",
     _pictures = {},
     _bgToken = 0,
     _unread = 0,
@@ -29,24 +29,7 @@ local Library = {
     IconCache = {},
     _userCache = {},
     _userFetching = {},
-    Theme = {},
-    Themes = {},
-    ConfigFolder = "UILib/configs",
-    TextTransparency = 0,
-    BackgroundTransparency = 0.6,
-    ElementTransparency = 0.6,
-    _cursorEnabled = nil,
-    _cursorToggle = nil,
-    _cursorDraw = nil,
-    _cursorConn = nil,
-    _cursorOriginalMouseIcon = nil,
-    _cursorOriginalLegacyIcon = nil,
-    _unloaded = false,
-    BlacklistedKeys = { "W", "A", "S", "D", "Backspace", "Space" },
-}
-
-Library.Themes = {
-    ["Liquid Glass"] = {
+    Theme = {
         Glass = true,
         Bg = Color3.fromRGB(18, 16, 24),
         Panel = Color3.fromRGB(24, 21, 30),
@@ -77,28 +60,19 @@ Library.Themes = {
         Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
         FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
     },
-    Default = {
-        Bg = Color3.fromRGB(18, 18, 18),
-        Panel = Color3.fromRGB(24, 24, 24),
-        Group = Color3.fromRGB(38, 38, 38),
-        Element = Color3.fromRGB(52, 52, 52),
-        Stroke = Color3.fromRGB(95, 95, 95),
-        Text = Color3.fromRGB(255, 255, 255),
-        SubText = Color3.fromRGB(175, 175, 175),
-        Accent = Color3.fromRGB(245, 245, 245),
-        Hover = Color3.fromRGB(72, 72, 72),
-        Transparency = 0.6,
-        BgTransparency = 0.6,
-        GroupTransparency = 0.7,
-        ElementTransparency = 0.55,
-        StrokeTransparency = 0.6,
-        DividerTransparency = 0.35,
-        FallingEmojis = false,
-        SantaHat = false,
-        GlassShine = false,
-        Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-        FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-    },
+    Themes = {},
+    ConfigFolder = "UILib/configs",
+    TextTransparency = 0,
+    BackgroundTransparency = 0.6,
+    ElementTransparency = 0.6,
+    _cursorEnabled = nil,
+    _cursorToggle = nil,
+    _cursorDraw = nil,
+    _cursorConn = nil,
+    _cursorOriginalMouseIcon = nil,
+    _cursorOriginalLegacyIcon = nil,
+    _unloaded = false,
+    BlacklistedKeys = { "W", "A", "S", "D", "Backspace", "Space" },
 }
 
 local T = Library.Theme
@@ -417,25 +391,8 @@ function Library:_ApplyTheme()
 end
 
 function Library:SetTheme(name)
-    local newTheme = self.Themes[name]
-    if not newTheme then return end
-
-    table.clear(self.Theme)
-    for k, v in pairs(newTheme) do
-        self.Theme[k] = v
-    end
-    self._themeName = name
-
+    self._themeName = "Pink Petal"
     self:_ApplyTheme()
-
-    for _, entry in ipairs(self._themePickerList or {}) do
-        if entry.picker and type(entry.picker.SetValue) == "function" then
-            pcall(function() entry.picker:SetValue(self.Theme[entry.key], true) end)
-        end
-    end
-    if self._themePreset and type(self._themePreset.SetValue) == "function" then
-        pcall(function() self._themePreset:SetValue(name, true) end)
-    end
 end
 
 function Library:SetThemeColor(key, value)
@@ -444,7 +401,7 @@ function Library:SetThemeColor(key, value)
     self:_ApplyTheme()
 end
 
-Library:SetTheme("Liquid Glass")
+Library:_ApplyTheme()
 
 Library:OnTheme(function()
     if T.Glass and not Library._bgAsset and #Library.Windows > 0 and Library._bgImage == nil then
@@ -1079,7 +1036,7 @@ end
 
 Library._activeToasts = Library._activeToasts or {}
 
-local TOAST_TOP, TOAST_GAP, TOAST_MAX = 16, 8, 3
+local TOAST_LEFT, TOAST_BOTTOM, TOAST_GAP, TOAST_MAX = 16, 16, 8, 3
 local TOAST_H, TOAST_TEXT = 44, 264
 local TextService = game:GetService("TextService")
 
@@ -1091,13 +1048,15 @@ local NOTIFY_KINDS = {
 }
 
 local function layoutToasts()
-    local y = TOAST_TOP
+    local viewportY = workspace.CurrentCamera.ViewportSize.Y
+    local y = viewportY - TOAST_BOTTOM
     for i, toast in ipairs(Library._activeToasts) do
         if toast.Ready then
+            y = y - toast.Height
             toast.Y = y
             toast.Card.ZIndex = 100 - i
-            Tween(toast.Card, 0.38, { Position = UDim2.new(0.5, 0, 0, y) })
-            y = y + toast.Height + TOAST_GAP
+            Tween(toast.Card, 0.38, { Position = UDim2.new(0, TOAST_LEFT, 0, y) })
+            y = y - TOAST_GAP
         end
     end
 end
@@ -1109,7 +1068,8 @@ local function dismissToast(toast)
     if i then table.remove(Library._activeToasts, i) end
     toast.Card.ZIndex = 1
     Tween(toast.Scale, 0.24, { Scale = 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-    Tween(toast.Card, 0.24, { Position = UDim2.new(0.5, 0, 0, -toast.Height - 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local viewportY = workspace.CurrentCamera.ViewportSize.Y
+    Tween(toast.Card, 0.24, { Position = UDim2.new(0, TOAST_LEFT, 0, viewportY + 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
     layoutToasts()
     task.delay(0.26, function() toast.Card:Destroy() end)
 end
@@ -1159,9 +1119,8 @@ end
 
 local function mouseOverToasts()
     local mouse = UIS:GetMouseLocation()
-    local fromMiddle = math.abs(mouse.X - workspace.CurrentCamera.ViewportSize.X / 2)
     for _, toast in ipairs(Library._activeToasts) do
-        if toast.Ready and fromMiddle <= toast.Width / 2 and mouse.Y >= toast.Y and mouse.Y <= toast.Y + toast.Height then
+        if toast.Ready and mouse.X >= TOAST_LEFT and mouse.X <= TOAST_LEFT + toast.Width and mouse.Y >= toast.Y and mouse.Y <= toast.Y + toast.Height then
             return true
         end
     end
@@ -1259,12 +1218,13 @@ function Library:Notify(text, duration, kind)
         }, parent)
     end
 
+    local viewportY = workspace.CurrentCamera.ViewportSize.Y
     local card = New("TextButton", {
         Name = "Toast",
         Text = "",
         AutoButtonColor = false,
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, -64),
+        AnchorPoint = Vector2.new(0, 0),
+        Position = UDim2.new(0, TOAST_LEFT, 0, viewportY + 20),
         Size = UDim2.fromOffset(200, TOAST_H),
         BackgroundColor3 = TK.Toast,
         BackgroundTransparency = 0.06,
@@ -1306,7 +1266,7 @@ function Library:Notify(text, duration, kind)
         Key = key,
         Width = 200,
         Height = TOAST_H,
-        Y = TOAST_TOP,
+        Y = viewportY - TOAST_BOTTOM - TOAST_H,
         Elapsed = 0,
         Duration = duration,
     }
@@ -4478,20 +4438,6 @@ Library.SaveManager = SaveManager
 function Library:BuildThemeSection(tab, side)
     side = side or "Left"
     local group = tab:AddGroup("Theme", side, "palette")
-
-    local names = {}
-    for name in pairs(self.Themes) do table.insert(names, name) end
-    table.sort(names)
-
-    self._themePreset = group:AddDropdown("ThemePreset", {
-        Text = "Preset",
-        Values = names,
-        Default = self._themeName or "Default",
-        Callback = function(name)
-            if type(name) == "string" then self:SetTheme(name) end
-        end,
-    })
-    if self.SaveManager then self.SaveManager:Ignore("ThemePreset") end
 
     local colorKeys = {
         { Key = "Bg", Text = "Background" },
