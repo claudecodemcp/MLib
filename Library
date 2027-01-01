@@ -1069,6 +1069,67 @@ local function loadOverlayPosition(key, frame)
     return applied
 end
 
+-- Builds a single icon+label segment inside an overlay's content row.
+-- Returns a handle with SetText/SetIcon so callers can update it live;
+-- none of this is ever touched by config load/save.
+local function buildOverlaySegment(content, def, layoutOrder)
+    local wrap = New("Frame", {
+        Size = UDim2.fromOffset(0, 16),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        LayoutOrder = layoutOrder,
+    }, content)
+    local wLayout = List(wrap, 4, Enum.FillDirection.Horizontal)
+    wLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local iconImg = nil
+    if def.Icon then
+        iconImg = New("ImageLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(14, 14),
+            ImageColor3 = def.IconColor or TK.Text,
+            LayoutOrder = 1,
+        }, wrap)
+        if not Library:ApplyIcon(iconImg, def.Icon) then
+            iconImg:Destroy()
+            iconImg = nil
+        end
+    end
+
+    local label = Label(wrap, tostring(def.Text or ""), def.TextSize or 13, def.Color or "Text")
+    label.Size = UDim2.fromOffset(0, 16)
+    label.AutomaticSize = Enum.AutomaticSize.X
+    label.LayoutOrder = 2
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.TextTruncate = Enum.TextTruncate.None
+
+    local seg = { Frame = wrap, Label = label, Icon = iconImg, Name = def.Name }
+
+    function seg:SetText(text)
+        label.Text = tostring(text or "")
+    end
+
+    function seg:SetIcon(name, color)
+        if color and seg.Icon then
+            seg.Icon.ImageColor3 = color
+        end
+        if not seg.Icon then
+            seg.Icon = New("ImageLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(14, 14),
+                ImageColor3 = color or TK.Text,
+                LayoutOrder = 1,
+            }, wrap)
+        end
+        if not Library:ApplyIcon(seg.Icon, name) then
+            seg.Icon:Destroy()
+            seg.Icon = nil
+        end
+    end
+
+    return seg
+end
+
 function Library:AddOverlay(o)
     o = o or {}
 
@@ -1087,8 +1148,8 @@ function Library:AddOverlay(o)
     local positionKey = o.PositionKey or o.Name or "Overlay"
     local obj = {
         Type = "Overlay",
-        Value = tostring(o.Text or o.Default or ""),
         Name = positionKey,
+        Segments = {},
     }
     attachCallbacks(obj)
 
@@ -1120,35 +1181,48 @@ function Library:AddOverlay(o)
         BackgroundTransparency = 1,
     }, frame)
     Pad(content, 10, 0, 10, 0)
-    local layout = List(content, 6, Enum.FillDirection.Horizontal)
+    local layout = List(content, 8, Enum.FillDirection.Horizontal)
     layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
-    local iconImg = nil
-    if o.Icon then
-        iconImg = New("ImageLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(14, 14),
-            ImageColor3 = TK.Text,
-            LayoutOrder = 1,
+    local segOrder = 0
+
+    local function addDivider()
+        segOrder = segOrder + 1
+        return New("Frame", {
+            Size = UDim2.fromOffset(1.5, 14),
+            BackgroundColor3 = TK.Stroke,
+            BackgroundTransparency = TK.DividerTransparency,
+            LayoutOrder = segOrder,
         }, content)
-        if not Library:ApplyIcon(iconImg, o.Icon) then
-            iconImg:Destroy()
-            iconImg = nil
-        end
     end
 
-    local label = Label(content, obj.Value, o.TextSize or 13, "Text")
-    label.Size = UDim2.fromOffset(0, 16)
-    label.AutomaticSize = Enum.AutomaticSize.X
-    label.LayoutOrder = 2
-    label.TextYAlignment = Enum.TextYAlignment.Center
-    label.TextTruncate = Enum.TextTruncate.None
+    -- Single legacy Text/Default overlay, or a multi-segment one via o.Segments:
+    -- o.Segments = { {Name="fps", Text="60 FPS", Icon="gauge"}, {Name="ping", Text="42ms", Icon="wifi"} }
+    local segDefs = o.Segments or { { Name = "main", Text = o.Text or o.Default or "", Icon = o.Icon } }
+    for i, def in ipairs(segDefs) do
+        if i > 1 then addDivider() end
+        segOrder = segOrder + 1
+        local seg = buildOverlaySegment(content, def, segOrder)
+        table.insert(obj.Segments, seg)
+        if def.Name then obj.Segments[def.Name] = seg end
+    end
 
     obj.Frame = frame
     obj.Content = content
-    obj.Label = label
     obj.Container = frame
     obj.PositionKey = positionKey
+
+    -- Update a segment's text by name; falls back to the first segment.
+    function obj:SetText(text, segName)
+        local seg = segName and obj.Segments[segName] or obj.Segments[1]
+        if seg then seg:SetText(text) end
+    end
+
+    -- Update a segment's icon by name; falls back to the first segment.
+    function obj:SetIcon(name, segName, color)
+        local seg = segName and obj.Segments[segName] or obj.Segments[1]
+        if seg then seg:SetIcon(name, color) end
+    end
 
     function obj:GetPositionData()
         local pos = frame.Position
@@ -1177,38 +1251,12 @@ function Library:AddOverlay(o)
         return loadOverlayPosition(positionKey, frame)
     end
 
+    -- Config only ever stores/restores position. Text is set exclusively
+    -- through obj:SetText so renaming a segment's label can't be undone
+    -- by loading an old config.
     function obj:SetValue(v, silent)
-        if type(v) == "table" and (v.xs or v.xo) then
-            self:SetPositionData(v)
-            if not silent then emit(self, o, v) end
-            return
-        end
-        self:SetText(v)
-        if not silent then emit(self, o, self.Value) end
-    end
-
-    function obj:SetText(text)
-        text = tostring(text or "")
-        obj.Value = text
-        label.Text = text
-        for _, fn in ipairs(obj._listeners or {}) do
-            safeCall(fn, text)
-        end
-    end
-
-    function obj:SetIcon(name)
-        if not iconImg then
-            iconImg = New("ImageLabel", {
-                BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(14, 14),
-                ImageColor3 = TK.Text,
-                LayoutOrder = 1,
-            }, content)
-        end
-        if not Library:ApplyIcon(iconImg, name) then
-            iconImg:Destroy()
-            iconImg = nil
-        end
+        self:SetPositionData(v)
+        if not silent then emit(self, o, v) end
     end
 
     function obj:SetVisible(state)
@@ -1248,10 +1296,6 @@ function Library:AddOverlay(o)
             end
         end
     end)
-
-    if o.Default then
-        obj:SetText(o.Default)
-    end
 
     task.defer(function()
         obj:LoadPosition()
@@ -1518,9 +1562,6 @@ local function BuildElements(holder, reg)
         obj.Button = b
         obj.Container = row
 
-        -- Attaches a keybind to this button, Obsidian-style: the button shrinks to make
-        -- room on its right for a wide keybind box (sized to the full row height, not a
-        -- small chip), and pressing the bound key fires the same callback as clicking it.
         function obj:AddKeybind(kbIdx, kbOpts)
             kbOpts = kbOpts or {}
             local KB_W = 110
@@ -3767,6 +3808,7 @@ local function serializeValue(opt)
         end
         return nil
     elseif t == "Overlay" then
+        -- Overlay config is position-only: text/icons are never saved.
         if type(opt.GetPositionData) == "function" then
             local ok, data = pcall(opt.GetPositionData, opt)
             if ok and type(data) == "table" then return data end
@@ -3808,7 +3850,13 @@ function SaveManager:ApplyData(data)
         local opt = Library.Options[idx]
         if opt and type(opt.SetValue) == "function" and not self.IgnoreList[idx] then
             local ok = pcall(function()
-                if opt.Type == "Keybind" and type(value) == "string" then
+                if opt.Type == "Overlay" then
+                    -- Position-only: never drive an overlay's label/icon from config,
+                    -- so renaming a segment's text can't be reverted by an old save.
+                    if type(opt.SetPositionData) == "function" then
+                        opt:SetPositionData(value)
+                    end
+                elseif opt.Type == "Keybind" and type(value) == "string" then
                     opt:SetValue(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
                 elseif opt.Type == "ColorPicker" and type(value) == "table" and #value == 3 then
                     opt:SetValue(Color3.fromRGB(value[1], value[2], value[3]))
