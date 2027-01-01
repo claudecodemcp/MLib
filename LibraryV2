@@ -1036,7 +1036,7 @@ end
 
 Library._activeToasts = Library._activeToasts or {}
 
-local TOAST_LEFT, TOAST_BOTTOM, TOAST_GAP, TOAST_MAX = 16, 16, 8, 3
+local TOAST_RIGHT, TOAST_BOTTOM, TOAST_GAP, TOAST_MAX = 16, 16, 8, 3
 local TOAST_H, TOAST_TEXT = 44, 264
 local TextService = game:GetService("TextService")
 
@@ -1048,14 +1048,15 @@ local NOTIFY_KINDS = {
 }
 
 local function layoutToasts()
-    local viewportY = workspace.CurrentCamera.ViewportSize.Y
-    local y = viewportY - TOAST_BOTTOM
+    local viewport = workspace.CurrentCamera.ViewportSize
+    local y = viewport.Y - TOAST_BOTTOM
     for i, toast in ipairs(Library._activeToasts) do
         if toast.Ready then
             y = y - toast.Height
             toast.Y = y
             toast.Card.ZIndex = 100 - i
-            Tween(toast.Card, 0.38, { Position = UDim2.new(0, TOAST_LEFT, 0, y) })
+            local x = viewport.X - TOAST_RIGHT - toast.Width
+            Tween(toast.Card, 0.38, { Position = UDim2.new(0, x, 0, y) })
             y = y - TOAST_GAP
         end
     end
@@ -1068,8 +1069,9 @@ local function dismissToast(toast)
     if i then table.remove(Library._activeToasts, i) end
     toast.Card.ZIndex = 1
     Tween(toast.Scale, 0.24, { Scale = 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-    local viewportY = workspace.CurrentCamera.ViewportSize.Y
-    Tween(toast.Card, 0.24, { Position = UDim2.new(0, TOAST_LEFT, 0, viewportY + 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local viewport = workspace.CurrentCamera.ViewportSize
+    local x = viewport.X - TOAST_RIGHT - (toast.Width or 200)
+    Tween(toast.Card, 0.24, { Position = UDim2.new(0, x, 0, viewport.Y + 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
     layoutToasts()
     task.delay(0.26, function() toast.Card:Destroy() end)
 end
@@ -1119,9 +1121,13 @@ end
 
 local function mouseOverToasts()
     local mouse = UIS:GetMouseLocation()
+    local viewport = workspace.CurrentCamera.ViewportSize
     for _, toast in ipairs(Library._activeToasts) do
-        if toast.Ready and mouse.X >= TOAST_LEFT and mouse.X <= TOAST_LEFT + toast.Width and mouse.Y >= toast.Y and mouse.Y <= toast.Y + toast.Height then
-            return true
+        if toast.Ready then
+            local x = viewport.X - TOAST_RIGHT - toast.Width
+            if mouse.X >= x and mouse.X <= x + toast.Width and mouse.Y >= toast.Y and mouse.Y <= toast.Y + toast.Height then
+                return true
+            end
         end
     end
     return false
@@ -1218,21 +1224,23 @@ function Library:Notify(text, duration, kind)
         }, parent)
     end
 
-    local viewportY = workspace.CurrentCamera.ViewportSize.Y
+    local viewport = workspace.CurrentCamera.ViewportSize
     local card = New("TextButton", {
         Name = "Toast",
         Text = "",
         AutoButtonColor = false,
         AnchorPoint = Vector2.new(0, 0),
-        Position = UDim2.new(0, TOAST_LEFT, 0, viewportY + 20),
+        Position = UDim2.new(0, viewport.X - TOAST_RIGHT - 200, 0, viewport.Y + 20),
         Size = UDim2.fromOffset(200, TOAST_H),
         BackgroundColor3 = TK.Toast,
-        BackgroundTransparency = 0.06,
+        BackgroundTransparency = TK.FloatTransparency or 0.3,
         Visible = false,
         ZIndex = 100,
     }, notifGui)
     Corner(card, 22)
-    Stroke(card, nil, 0.8)
+    Backdrop(card, 22)
+    Stroke(card, nil, 0.4)
+    GlassFill(card)
     local scale = New("UIScale", { Scale = 0.85 }, card)
 
     local iconImg = New("ImageLabel", {
@@ -1266,7 +1274,7 @@ function Library:Notify(text, duration, kind)
         Key = key,
         Width = 200,
         Height = TOAST_H,
-        Y = viewportY - TOAST_BOTTOM - TOAST_H,
+        Y = viewport.Y - TOAST_BOTTOM - TOAST_H,
         Elapsed = 0,
         Duration = duration,
     }
