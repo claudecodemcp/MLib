@@ -29,38 +29,105 @@ local Library = {
     IconCache = {},
     _userCache = {},
     _userFetching = {},
-    Theme = {
-        Glass = true,
-        Bg = Color3.fromRGB(18, 16, 24),
-        Panel = Color3.fromRGB(24, 21, 30),
-        Group = Color3.fromRGB(20, 17, 27),
-        Element = Color3.fromRGB(214, 202, 216),
-        Stroke = Color3.fromRGB(255, 255, 255),
-        Text = Color3.fromRGB(255, 255, 255),
-        SubText = Color3.fromRGB(214, 208, 218),
-        Accent = Color3.fromRGB(255, 255, 255),
-        Hover = Color3.fromRGB(255, 240, 246),
-        Float = Color3.fromRGB(18, 16, 24),
-        FloatTransparency = 0.3,
-        Toast = Color3.fromRGB(10, 9, 13),
-        PictureTint = Color3.fromRGB(150, 146, 160),
-        PictureTransparency = 0.15,
-        NoiseTransparency = 0.86,
-        VignetteTransparency = 0.25,
-        Transparency = 0.45,
-        BgTransparency = 0.3,
-        GroupTransparency = 0.58,
-        ListTransparency = 0.6,
-        ElementTransparency = 0.84,
-        StrokeTransparency = 0.4,
-        DividerTransparency = 0.82,
-        FallingEmojis = false,
-        SantaHat = false,
-        GlassShine = false,
-        Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
-        FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+    Theme = {},
+    Themes = {
+        ["Pink Petal"] = {
+            Glass = true,
+            Background = 4561557534,
+            Bg = Color3.fromRGB(18, 16, 24),
+            Panel = Color3.fromRGB(24, 21, 30),
+            Group = Color3.fromRGB(20, 17, 27),
+            Element = Color3.fromRGB(214, 202, 216),
+            Stroke = Color3.fromRGB(255, 255, 255),
+            Text = Color3.fromRGB(255, 255, 255),
+            SubText = Color3.fromRGB(214, 208, 218),
+            Accent = Color3.fromRGB(255, 255, 255),
+            Hover = Color3.fromRGB(255, 240, 246),
+            Float = Color3.fromRGB(18, 16, 24),
+            FloatTransparency = 0.3,
+            Toast = Color3.fromRGB(10, 9, 13),
+            PictureTint = Color3.fromRGB(150, 146, 160),
+            PictureTransparency = 0.15,
+            NoiseTransparency = 0.86,
+            VignetteTransparency = 0.25,
+            Transparency = 0.45,
+            BgTransparency = 0.3,
+            GroupTransparency = 0.58,
+            ListTransparency = 0.6,
+            ElementTransparency = 0.84,
+            StrokeTransparency = 0.4,
+            DividerTransparency = 0.82,
+            FallingEmojis = false,
+            SantaHat = false,
+            GlassShine = false,
+            Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+            FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+        },
+        ["Windows XP"] = {
+            Glass = false,
+            Background = 17582945598,
+            Bg = Color3.fromRGB(0, 78, 152),
+            Panel = Color3.fromRGB(236, 233, 216),
+            Group = Color3.fromRGB(245, 244, 235),
+            Element = Color3.fromRGB(212, 208, 200),
+            Stroke = Color3.fromRGB(10, 36, 106),
+            Text = Color3.fromRGB(0, 0, 0),
+            SubText = Color3.fromRGB(70, 70, 70),
+            Accent = Color3.fromRGB(0, 84, 227),
+            Hover = Color3.fromRGB(255, 255, 200),
+            Float = Color3.fromRGB(236, 233, 216),
+            FloatTransparency = 0.1,
+            Toast = Color3.fromRGB(236, 233, 216),
+            PictureTint = Color3.fromRGB(255, 255, 255),
+            PictureTransparency = 0.05,
+            NoiseTransparency = 1,
+            VignetteTransparency = 1,
+            Transparency = 0.15,
+            BgTransparency = 0.1,
+            GroupTransparency = 0.2,
+            ListTransparency = 0.25,
+            ElementTransparency = 0.2,
+            StrokeTransparency = 0.25,
+            DividerTransparency = 0.4,
+            FallingEmojis = false,
+            SantaHat = false,
+            GlassShine = false,
+            Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+            FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+        },
+        ["Dreamy Night"] = {
+            Glass = true,
+            Background = 1055139408,
+            Bg = Color3.fromRGB(12, 10, 28),
+            Panel = Color3.fromRGB(22, 18, 42),
+            Group = Color3.fromRGB(18, 14, 36),
+            Element = Color3.fromRGB(90, 80, 140),
+            Stroke = Color3.fromRGB(160, 140, 220),
+            Text = Color3.fromRGB(235, 230, 255),
+            SubText = Color3.fromRGB(170, 160, 210),
+            Accent = Color3.fromRGB(180, 150, 255),
+            Hover = Color3.fromRGB(120, 100, 180),
+            Float = Color3.fromRGB(16, 12, 32),
+            FloatTransparency = 0.25,
+            Toast = Color3.fromRGB(14, 10, 28),
+            PictureTint = Color3.fromRGB(140, 130, 200),
+            PictureTransparency = 0.2,
+            NoiseTransparency = 0.9,
+            VignetteTransparency = 0.35,
+            Transparency = 0.4,
+            BgTransparency = 0.25,
+            GroupTransparency = 0.5,
+            ListTransparency = 0.55,
+            ElementTransparency = 0.7,
+            StrokeTransparency = 0.45,
+            DividerTransparency = 0.75,
+            FallingEmojis = false,
+            SantaHat = false,
+            GlassShine = false,
+            Font = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+            FontTitle = Font.new("rbxassetid://12187371324", Enum.FontWeight.Bold, Enum.FontStyle.Normal),
+        },
     },
-    Themes = {},
     ConfigFolder = "UILib/configs",
     TextTransparency = 0,
     BackgroundTransparency = 0.6,
@@ -391,8 +458,30 @@ function Library:_ApplyTheme()
 end
 
 function Library:SetTheme(name)
-    self._themeName = "Pink Petal"
+    local newTheme = self.Themes[name]
+    if not newTheme then return end
+
+    table.clear(self.Theme)
+    for k, v in pairs(newTheme) do
+        self.Theme[k] = v
+    end
+    self._themeName = name
+
+    if newTheme.Background then
+        Library.BackgroundPicture = newTheme.Background
+        Library:SetBackground(newTheme.Background)
+    end
+
     self:_ApplyTheme()
+
+    for _, entry in ipairs(self._themePickerList or {}) do
+        if entry.picker and type(entry.picker.SetValue) == "function" then
+            pcall(function() entry.picker:SetValue(self.Theme[entry.key], true) end)
+        end
+    end
+    if self._themePreset and type(self._themePreset.SetValue) == "function" then
+        pcall(function() self._themePreset:SetValue(name, true) end)
+    end
 end
 
 function Library:SetThemeColor(key, value)
@@ -401,11 +490,12 @@ function Library:SetThemeColor(key, value)
     self:_ApplyTheme()
 end
 
-Library:_ApplyTheme()
+Library:SetTheme("Pink Petal")
 
 Library:OnTheme(function()
+    local bg = T.Background or Library.BackgroundPicture
     if T.Glass and not Library._bgAsset and #Library.Windows > 0 and Library._bgImage == nil then
-        Library:SetBackground(Library.BackgroundPicture)
+        Library:SetBackground(bg)
     end
     Library:_RefreshPictures()
     if Library._activePicker then
@@ -4446,6 +4536,19 @@ Library.SaveManager = SaveManager
 function Library:BuildThemeSection(tab, side)
     side = side or "Left"
     local group = tab:AddGroup("Theme", side, "palette")
+
+    local names = {}
+    for name in pairs(self.Themes) do table.insert(names, name) end
+    table.sort(names)
+
+    self._themePreset = group:AddDropdown("ThemePreset", {
+        Text = "Preset",
+        Values = names,
+        Default = self._themeName or "Pink Petal",
+        Callback = function(name)
+            if type(name) == "string" then self:SetTheme(name) end
+        end,
+    })
 
     local colorKeys = {
         { Key = "Bg", Text = "Background" },
