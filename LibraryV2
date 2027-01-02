@@ -469,7 +469,9 @@ function Library:SetTheme(name)
 
     if newTheme.Background then
         Library.BackgroundPicture = newTheme.Background
-        Library:SetBackground(newTheme.Background)
+        if type(Library.SetBackground) == "function" then
+            Library:SetBackground(newTheme.Background, nil, true)
+        end
     end
 
     self:_ApplyTheme()
@@ -494,8 +496,10 @@ Library:SetTheme("Pink Petal")
 
 Library:OnTheme(function()
     local bg = T.Background or Library.BackgroundPicture
-    if T.Glass and not Library._bgAsset and #Library.Windows > 0 and Library._bgImage == nil then
-        Library:SetBackground(bg)
+    if bg and #Library.Windows > 0 and (Library._bgImage == nil or Library._bgImage ~= bg) then
+        if type(Library.SetBackground) == "function" then
+            Library:SetBackground(bg, nil, true)
+        end
     end
     Library:_RefreshPictures()
     if Library._activePicker then
@@ -3130,8 +3134,11 @@ function Library:AddWindow(cfg)
         Library:SetBackground(cfg.BackgroundImage, cfg.BackgroundImageTransparency, true)
     elseif cfg.BackgroundImage == false then
         Library:SetBackground(nil)
-    elseif T.Glass and Library._bgImage == nil then
-        Library:SetBackground(Library.BackgroundPicture)
+    else
+        local bg = T.Background or Library.BackgroundPicture
+        if bg then
+            Library:SetBackground(bg, nil, true)
+        end
     end
 
     if T.BackgroundGradient then
